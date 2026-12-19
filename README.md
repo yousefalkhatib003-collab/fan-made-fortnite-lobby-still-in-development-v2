@@ -1,5 +1,7 @@
 # Fortnite Lobby & Locker Prototype
 
+Website if you want to play instead of downloading: https://fan-made-fortnite-lobby-still-in-development-v2.yousefantigravity2.workers.dev/
+
 > [!CAUTION]
 > **Early Development — Just Started Being Built**  
 > This repo is a very early work in progress and only recently started. Expect broken or shifting layouts, rough responsive scaling, missing local assets, loading/fallback states, rig-specific quirks, and frequent breaking changes.
