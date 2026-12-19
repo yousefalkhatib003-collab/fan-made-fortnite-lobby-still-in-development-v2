@@ -1,0 +1,191 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Primary display font: Burbank Big Condensed Bold (700) */
+@font-face {
+  font-family: 'Burbank Big Condensed';
+  src: url('/fonts/burbankbigcondensed_bold.otf') format('opentype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Clean fallback weights mapped to Bold OTF so intermediate weights never faux-bold */
+@font-face {
+  font-family: 'Burbank Big Condensed';
+  src: url('/fonts/burbankbigcondensed_bold.otf') format('opentype');
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Primary display font: Burbank Big Condensed Black (900) */
+@font-face {
+  font-family: 'Burbank Big Condensed';
+  src: url('/fonts/burbankbigcondensed_black.otf') format('opentype');
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Clean fallback weight alias (800 -> Black OTF) */
+@font-face {
+  font-family: 'Burbank Big Condensed';
+  src: url('/fonts/burbankbigcondensed_black.otf') format('opentype');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-display: 'Burbank Big Condensed', 'Arial Narrow', Impact, 'Segoe UI', sans-serif;
+  --font-ui: 'Burbank Big Condensed', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --lobby-cyan: #3ce8ff;
+  --lobby-yellow: #ffea00;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-ui);
+    background-color: #0b57d0;
+  }
+
+  /* Fortnite-style crisp white hover border around interactive buttons */
+  button:not(:disabled) {
+    transition: box-shadow 140ms ease, border-color 140ms ease, background-color 140ms ease,
+      color 140ms ease, transform 140ms ease;
+  }
+
+  button:not(:disabled):not(.no-hover-ring):hover {
+    box-shadow: 0 0 0 2px #ffffff, 0 0 12px rgba(255, 255, 255, 0.35);
+  }
+}
+
+@layer components {
+  /* Display heading utility (Black 900) */
+  .heading-display {
+    font-family: var(--font-display);
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    line-height: 0.95;
+    text-shadow: 0 3px 14px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Sub-heading utility (Bold 700) */
+  .heading-display-bold {
+    font-family: var(--font-display);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    line-height: 1;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  }
+
+  /* UI label utility (clean bold condensed uppercase for nav/badges/buttons) */
+  .ui-label {
+    font-family: var(--font-ui);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    line-height: 1;
+  }
+
+  /* Authentic dark-slate Fortnite glass surface */
+  .lobby-panel {
+    background: linear-gradient(
+      180deg,
+      rgba(16, 36, 62, 0.82) 0%,
+      rgba(8, 20, 38, 0.9) 100%
+    );
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(168, 219, 255, 0.22);
+    box-shadow:
+      0 10px 28px rgba(0, 8, 20, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+
+  /* Chamfered Fortnite action/panel clipping */
+  .fn-chamfer {
+    clip-path: polygon(
+      10px 0%,
+      100% 0%,
+      100% calc(100% - 10px),
+      calc(100% - 10px) 100%,
+      0% 100%,
+      0% 10px
+    );
+  }
+
+  .fn-chamfer-sm {
+    clip-path: polygon(
+      7px 0%,
+      100% 0%,
+      100% calc(100% - 7px),
+      calc(100% - 7px) 100%,
+      0% 100%,
+      0% 7px
+    );
+  }
+
+  /* Subtle diagonal skewed parallelogram tab container */
+  .fn-skew-btn {
+    transform: skewX(-8deg);
+  }
+
+  .fn-skew-btn > * {
+    transform: skewX(8deg);
+  }
+
+  /* Custom subtle scrollbar for overlay drawers */
+  .lobby-scroll::-webkit-scrollbar {
+    width: 6px;
+  }
+  .lobby-scroll::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 999px;
+  }
+  .lobby-scroll::-webkit-scrollbar-thumb {
+    background: rgba(60, 232, 255, 0.35);
+    border-radius: 999px;
+  }
+  .lobby-scroll::-webkit-scrollbar-thumb:hover {
+    background: rgba(60, 232, 255, 0.55);
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@layer utilities {
+  .font-display-black {
+    font-family: var(--font-display);
+    font-weight: 900;
+  }
+
+  .font-display-bold {
+    font-family: var(--font-display);
+    font-weight: 700;
+  }
+
+  .font-ui-label {
+    font-family: var(--font-ui);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+}
