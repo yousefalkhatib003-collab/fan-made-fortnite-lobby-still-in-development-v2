@@ -79,6 +79,15 @@ const RARITY_TREATMENTS: Record<OutfitRarity, { bar: string; badge: string; text
   },
 };
 
+const RARITY_TINTS: Record<OutfitRarity, string> = {
+  common: 'bg-slate-300/10',
+  rare: 'bg-sky-400/15',
+  epic: 'bg-purple-400/15',
+  legendary: 'bg-amber-400/15',
+  icon: 'bg-cyan-300/15',
+  'gaming-legends': 'bg-fuchsia-400/15',
+};
+
 const CATEGORIES: Array<{
   id: LockerCategory;
   label: string;
@@ -231,7 +240,7 @@ export const LockerView: React.FC<LockerViewProps> = ({
     >
       <nav
         aria-label="Locker categories"
-        className="pointer-events-auto absolute left-3 top-[20vh] w-[210px] rounded-2xl bg-[#071936]/75 p-2 backdrop-blur-md sm:left-6"
+        className="pointer-events-auto absolute left-3 top-[20vh] w-[210px] rounded-2xl border border-white/10 bg-[#071936]/80 p-2 backdrop-blur-md sm:left-6"
       >
         {CATEGORIES.map((item) => {
           const Icon = item.icon;
@@ -249,13 +258,13 @@ export const LockerView: React.FC<LockerViewProps> = ({
               }}
               className={`flex h-9 w-full items-center gap-2 rounded-lg px-3 text-white transition-colors ${
                 active
-                  ? 'rounded-full bg-[#c5dcf7] font-black text-[#08172b]'
+                  ? 'rounded-full bg-[#c5dcf7] font-black text-[#08172b] shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_1px_3px_rgba(0,0,0,0.18)]'
                   : 'font-bold hover:bg-white/10'
               }`}
             >
               <Icon className="h-4 w-4 shrink-0" />
               <span
-                className={`flex-1 text-left text-[11px] uppercase tracking-[0.08em] ${
+                className={`flex-1 text-left font-display text-[11px] uppercase tracking-[0.08em] ${
                   active ? 'font-black' : 'font-bold'
                 }`}
               >
@@ -293,35 +302,43 @@ export const LockerView: React.FC<LockerViewProps> = ({
                         onNotify?.(`${slot.label} quick swap coming soon`);
                       }
                     }}
-                    className={`group relative h-[92px] w-[92px] overflow-hidden rounded-xl border border-white/10 bg-[#2b6cb0]/45 backdrop-blur-sm transition ${
+                    className={`group relative h-[92px] w-[92px] overflow-hidden rounded-xl border border-white/10 bg-[#2b6cb0]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_8px_18px_rgba(3,19,49,0.16)] backdrop-blur-sm transition ${
                       isOutfitSlot
-                        ? 'ring-2 ring-white/80'
+                        ? 'border-white/90 ring-2 ring-white/80'
                         : 'hover:border-white/55'
                     }`}
                   >
                     {isOutfitSlot ? (
-                      <OutfitIcon outfit={outfit} />
+                      <>
+                        <OutfitIcon outfit={outfit} />
+                        <span
+                          className={`pointer-events-none absolute inset-0 ${RARITY_TINTS[outfit.rarity]}`}
+                        />
+                        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#071936]/45 to-transparent" />
+                      </>
                     ) : (
-                      <div className="absolute inset-0 flex items-center justify-center text-white/90 transition-transform group-hover:scale-110">
-                        <Icon className="h-10 w-10" />
+                      <div className="absolute inset-0 flex items-center justify-center text-white/90 drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)] transition-transform group-hover:scale-110">
+                        <Icon className="h-10 w-10" strokeWidth={2.2} />
                       </div>
                     )}
                     {[1, 2].includes(index) && (
-                      <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-[#facc15]" />
+                      <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-[#facc15] ring-2 ring-[#071936]" />
                     )}
-                    <span className="absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white/80 text-[#071936]">
-                      <Plus className="h-3.5 w-3.5" />
-                    </span>
+                    {!isOutfitSlot && (
+                      <span className="absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-full border border-white/30 bg-white/85 text-[#071936] shadow-sm">
+                        <Plus className="h-3.5 w-3.5" />
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
 
-            <div className="relative mt-3 flex flex-col items-start gap-2">
+            <div className="relative mt-2.5 flex flex-col items-start gap-1.5">
               <button
                 type="button"
                 onClick={saveCharacter}
-                className="w-[150px] rounded-full bg-[#c5dcf7] px-5 py-2.5 text-xs font-black uppercase tracking-wide text-[#08172b] transition-colors hover:bg-white"
+                className="w-[150px] rounded-full bg-[#c5dcf7] px-5 py-2 text-xs font-black uppercase tracking-wide text-[#08172b] shadow-sm transition-all hover:bg-white hover:shadow-md active:scale-[0.98]"
               >
                 Save Character
               </button>
@@ -329,7 +346,7 @@ export const LockerView: React.FC<LockerViewProps> = ({
                 type="button"
                 aria-expanded={optionsOpen}
                 onClick={() => setOptionsOpen((open) => !open)}
-                className="w-[118px] rounded-full bg-[#c5dcf7] px-5 py-2.5 text-xs font-black uppercase tracking-wide text-[#08172b] transition-colors hover:bg-white"
+                className="w-[118px] rounded-full bg-[#c5dcf7] px-5 py-2 text-xs font-black uppercase tracking-wide text-[#08172b] shadow-sm transition-all hover:bg-white hover:shadow-md active:scale-[0.98]"
               >
                 Options
               </button>
@@ -443,12 +460,15 @@ export const LockerView: React.FC<LockerViewProps> = ({
       {category === 'CHARACTER' && (
         <section
           aria-label="Saved characters"
-          className="pointer-events-none fixed bottom-0 left-[238px] right-0 z-20 h-[92px] overflow-hidden"
+          className="pointer-events-none fixed bottom-0 left-[238px] right-0 z-20 h-[112px] overflow-hidden"
         >
           <h2 className="absolute left-4 top-1 font-display text-lg font-black italic uppercase tracking-wide text-white/65">
             Saved Character
           </h2>
-          <div className="absolute inset-x-0 bottom-0 flex h-[92px] items-start gap-3 overflow-x-auto px-4 no-scrollbar">
+          <div
+            className="absolute inset-x-0 bottom-0 flex h-[92px] items-start gap-3 overflow-x-auto px-4 no-scrollbar"
+            style={{ transform: 'translateY(54%)' }}
+          >
             {previewCharacters.map((previewSkin) => (
               <button
                 key={previewSkin.id}
@@ -460,12 +480,11 @@ export const LockerView: React.FC<LockerViewProps> = ({
                     : `Preview outfit ${previewSkin.name}`
                 }
                 onClick={() => equipOutfit(previewSkin)}
-                className={`pointer-events-auto relative h-[88px] w-[92px] shrink-0 overflow-hidden rounded-xl border bg-[#2b6cb0]/45 transition ${
+                className={`pointer-events-auto relative h-[88px] w-[92px] shrink-0 overflow-hidden rounded-xl border bg-[#2b6cb0]/45 shadow-[0_8px_24px_rgba(0,0,0,0.22)] transition-all duration-200 hover:-translate-y-2 hover:shadow-lg ${
                   previewSkin.id === outfit.id
                     ? 'border-white/75'
                     : 'border-white/20 hover:border-white/70'
                 }`}
-                style={{ transform: 'translateY(65%)' }}
               >
                 <OutfitIcon outfit={previewSkin} />
                 <span className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#061a3a]/90 to-transparent" />
@@ -474,7 +493,7 @@ export const LockerView: React.FC<LockerViewProps> = ({
           </div>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#051c48]/95 via-[#051c48]/35 to-transparent"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#051c48]/80 via-[#051c48]/20 to-transparent"
           />
         </section>
       )}
@@ -482,11 +501,11 @@ export const LockerView: React.FC<LockerViewProps> = ({
       {category === 'CHARACTER' && (
         <aside
           aria-label="Equipped outfit details"
-          className="pointer-events-none fixed bottom-16 right-12 z-30 max-w-[360px] text-right text-white sm:max-w-[400px]"
+          className="pointer-events-none fixed bottom-14 right-10 z-30 max-w-[360px] text-right text-white sm:max-w-[400px]"
         >
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             <span
-              className={`rounded-sm px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
+              className={`rounded-sm border border-white/30 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider shadow-[0_0_14px_rgba(255,255,255,0.12)] ${
                 RARITY_TREATMENTS[outfit.rarity].badge
               }`}
             >
@@ -496,7 +515,7 @@ export const LockerView: React.FC<LockerViewProps> = ({
               Outfit • Fortnite Style
             </span>
           </div>
-          <h2 className="mt-1 font-display text-3xl font-black italic uppercase leading-[0.95] drop-shadow-[0_3px_14px_rgba(0,0,0,0.7)] lg:text-5xl">
+          <h2 className="mt-1 font-display text-3xl font-black italic uppercase leading-[0.95] drop-shadow-[0_3px_14px_rgba(0,0,0,0.7)] sm:text-4xl">
             {outfit.name}
           </h2>
           <p className="mt-2 text-[11px] font-semibold text-white/90">
@@ -506,7 +525,7 @@ export const LockerView: React.FC<LockerViewProps> = ({
             {['Battle Royale', 'Fortnite Festival', 'Rocket Racing'].map((mode) => (
               <span
                 key={mode}
-                className="rounded-full bg-white/15 px-2 py-0.5 text-[9px] font-semibold text-white/90 backdrop-blur-md"
+                className="rounded-full border border-white/20 bg-[#061a3a]/80 px-2 py-0.5 text-[9px] font-semibold text-white backdrop-blur-md"
               >
                 {mode}
               </span>

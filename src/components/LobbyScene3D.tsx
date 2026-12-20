@@ -1131,14 +1131,24 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
   return (
     <div className="fixed inset-0 z-0 h-screen w-screen overflow-hidden">
       {lockerOpen ? (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(circle at 48% 58%, #1d86e1 0%, #0d4fa6 45%, #051c48 100%)',
-          }}
-        />
+        <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 48% 58%, #1d86e1 0%, #0d4fa6 45%, #051c48 100%)',
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              backgroundImage:
+                'radial-gradient(ellipse 32% 18% at 69% 86%, rgba(119,205,255,0.28) 0%, rgba(72,159,255,0.12) 36%, transparent 76%), radial-gradient(ellipse 24% 40% at 69% 46%, rgba(125,190,255,0.11) 0%, transparent 76%)',
+            }}
+          />
+        </>
       ) : bgFailed ? (
         <div className="pointer-events-none absolute inset-0 bg-[#0b57d0]" />
       ) : (
