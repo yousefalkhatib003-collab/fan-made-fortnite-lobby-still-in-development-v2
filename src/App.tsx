@@ -1,23 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Crown,
   LayoutGrid,
   Loader2,
-  Plus,
   Search,
-  Sparkles,
-  UserPlus,
-  Users,
+  Shield,
+  Settings as SettingsIcon,
 } from 'lucide-react';
 import { LobbyScene3D } from './components/LobbyScene3D';
 import {
   DEFAULT_PAD_STAGE_CONFIG,
   PAD_STAGE_CONFIGS,
   type PadSlotStatus,
-  type ProjectedPadAnchor,
 } from './components/LobbyPadsStage';
-import { VBucksBadge } from './components/AssetFallbacks';
 import { LobbyOverlay, type OverlayTab } from './components/LobbyOverlays';
 import { LockerView } from './components/LockerView';
 import {
@@ -36,19 +31,21 @@ import {
 } from './data/lockerskins';
 
 interface NavTabDef {
-  id: 'PLAY' | OverlayTab;
+  id: 'PLAY' | 'V-BUCKS' | OverlayTab;
   label: string;
   dot?: boolean;
+  cornerDot?: boolean;
 }
 
 const NAV_TABS: NavTabDef[] = [
   { id: 'PLAY', label: 'PLAY' },
-  { id: 'LOCKER', label: 'LOCKER', dot: true },
-  { id: 'SHOP', label: 'ITEM SHOP' },
+  { id: 'LOCKER', label: 'LOCKER', cornerDot: true },
+  { id: 'SHOP', label: 'ITEM SHOP', dot: true },
   { id: 'PASSES', label: 'BATTLE PASS' },
   { id: 'QUESTS', label: 'QUESTS', dot: true },
   { id: 'COMPETE', label: 'COMPETE' },
   { id: 'CAREER', label: 'CAREER' },
+  { id: 'V-BUCKS', label: 'V-BUCKS' },
 ];
 
 type NavTab = NavTabDef['id'];
@@ -59,15 +56,14 @@ type PartySize = (typeof PARTY_SIZES)[number];
 interface PartySlotState {
   id: number;
   label: string;
-  posClass: string;
   mode: PadSlotStatus;
   inviteName?: string;
 }
 
 const INITIAL_PARTY_SLOTS: PartySlotState[] = [
-  { id: 0, label: 'Left Slot', posClass: 'left-[35%] top-[44%]', mode: 'empty' },
-  { id: 1, label: 'Inner Right Slot', posClass: 'left-[62.5%] top-[44%]', mode: 'empty' },
-  { id: 2, label: 'Far Right Slot', posClass: 'left-[74%] top-[44%]', mode: 'empty' },
+  { id: 0, label: 'Left Slot', mode: 'empty' },
+  { id: 1, label: 'Inner Right Slot', mode: 'empty' },
+  { id: 2, label: 'Far Right Slot', mode: 'empty' },
 ];
 
 const DISCOVER_TILES = [
@@ -93,6 +89,50 @@ const DISCOVER_TILES = [
     gradient: 'from-indigo-900/90 to-slate-950/90',
   },
 ];
+
+const HUD_SETTINGS_STORAGE_KEY = 'fortnite-lobby-hud-settings';
+const AUTO_HUD_SCALE_BOOST = 1.12;
+const MAX_EFFECTIVE_HUD_SCALE = 1.8;
+
+interface HudSettings {
+  hudScale: number;
+  manualOverride: boolean;
+  showNameplate: boolean;
+  showModeStrip: boolean;
+}
+
+const DEFAULT_HUD_SETTINGS: HudSettings = {
+  hudScale: 1,
+  manualOverride: false,
+  showNameplate: true,
+  showModeStrip: true,
+};
+
+function getInitialHudSettings(): HudSettings {
+  try {
+    const stored = window.localStorage.getItem(HUD_SETTINGS_STORAGE_KEY);
+    if (!stored) return DEFAULT_HUD_SETTINGS;
+    const parsed = JSON.parse(stored) as Partial<HudSettings>;
+    const manualOverride = parsed.manualOverride === true;
+    return {
+      hudScale:
+        manualOverride && typeof parsed.hudScale === 'number'
+          ? Math.min(1.35, Math.max(0.75, parsed.hudScale))
+          : DEFAULT_HUD_SETTINGS.hudScale,
+      manualOverride,
+      showNameplate:
+        typeof parsed.showNameplate === 'boolean'
+          ? parsed.showNameplate
+          : DEFAULT_HUD_SETTINGS.showNameplate,
+      showModeStrip:
+        typeof parsed.showModeStrip === 'boolean'
+          ? parsed.showModeStrip
+          : DEFAULT_HUD_SETTINGS.showModeStrip,
+    };
+  } catch {
+    return DEFAULT_HUD_SETTINGS;
+  }
+}
 
 function formatElapsed(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -125,17 +165,27 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
   const [sfxEnabled, setSfxEnabled] = useState(true);
-  const [spriteActive, setSpriteActive] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [hudSettings, setHudSettings] = useState<HudSettings>(getInitialHudSettings);
+  const [viewportSize, setViewportSize] = useState(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  const wheelGestureLock = useRef(false);
+  const wheelGestureTimer = useRef<number | null>(null);
+  const touchStartY = useRef<number | null>(null);
 
   // Interactive party pads beside character
   const [slots, setSlots] = useState<PartySlotState[]>(INITIAL_PARTY_SLOTS);
   const [openSlotId, setOpenSlotId] = useState<number | null>(null);
   const [hoveredSlotId, setHoveredSlotId] = useState<number | null>(null);
-  const [projectedAnchors, setProjectedAnchors] = useState<ProjectedPadAnchor[]>([]);
-
   const activePadConfig =
     PAD_STAGE_CONFIGS[selectedMode.id] ?? DEFAULT_PAD_STAGE_CONFIG;
+  const backgroundUrl = selectedMode.bgImage ?? '/images/lobby_bg.webp';
+  const backgroundFallbackUrl =
+    selectedMode.id === 'reload'
+      ? selectedMode.image ?? '/images/reload.webp'
+      : '/images/lobby_bg.webp';
 
   const slotStatuses = useMemo<[PadSlotStatus, PadSlotStatus, PadSlotStatus]>(
     () => [slots[0].mode, slots[1].mode, slots[2].mode],
@@ -156,12 +206,114 @@ export function App() {
   const isLockerOpen = activeTab === 'LOCKER';
   const isOverlayOpen = activeTab !== 'PLAY';
   const isModalOverlayOpen = isOverlayOpen && !isLockerOpen;
+  const fitScale = Math.min(
+    viewportSize.width / 1920,
+    viewportSize.height / 1080
+  );
+  const autoHudScale = Math.min(
+    MAX_EFFECTIVE_HUD_SCALE,
+    Math.max(0.55, fitScale * AUTO_HUD_SCALE_BOOST)
+  );
+  const effectiveHudScale = Math.min(
+    MAX_EFFECTIVE_HUD_SCALE,
+    Math.max(
+      0.55,
+      autoHudScale * (hudSettings.manualOverride ? hudSettings.hudScale : 1)
+    )
+  );
 
   useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(null), 2400);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => {
+    window.localStorage.setItem(HUD_SETTINGS_STORAGE_KEY, JSON.stringify(hudSettings));
+  }, [hudSettings]);
+
+  useEffect(() => {
+    let frame = 0;
+    const handleResize = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        setViewportSize({
+          width: window.innerWidth,
+          height: window.innerHeight,
+        });
+      });
+    };
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, []);
+
+  const hasOpenLobbyPanel =
+    isOverlayOpen ||
+    modePickerOpen ||
+    discoverOpen ||
+    friendsOpen ||
+    chatOpen ||
+    settingsOpen ||
+    openSlotId !== null;
+
+  const handleLobbyWheel = useCallback(
+    (event: React.WheelEvent<HTMLDivElement>) => {
+      if (hasOpenLobbyPanel) return;
+      if (Math.abs(event.deltaY) < 40) return;
+      if (wheelGestureLock.current) return;
+
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest('[data-scrollable="true"]')
+      ) {
+        return;
+      }
+
+      if (event.deltaY > 0) {
+        wheelGestureLock.current = true;
+        setDiscoverOpen(true);
+        if (wheelGestureTimer.current !== null) {
+          window.clearTimeout(wheelGestureTimer.current);
+        }
+        wheelGestureTimer.current = window.setTimeout(() => {
+          wheelGestureLock.current = false;
+        }, 700);
+      }
+    },
+    [hasOpenLobbyPanel]
+  );
+
+  const handleLobbyTouchStart = useCallback(
+    (event: React.TouchEvent<HTMLDivElement>) => {
+      touchStartY.current = event.touches[0]?.clientY ?? null;
+    },
+    []
+  );
+
+  const handleLobbyTouchEnd = useCallback(
+    (event: React.TouchEvent<HTMLDivElement>) => {
+      if (hasOpenLobbyPanel || touchStartY.current === null) return;
+      const endY = event.changedTouches[0]?.clientY;
+      if (typeof endY !== 'number') return;
+      const swipeDistance = touchStartY.current - endY;
+      touchStartY.current = null;
+      if (swipeDistance < 40 || wheelGestureLock.current) return;
+
+      wheelGestureLock.current = true;
+      setDiscoverOpen(true);
+      if (wheelGestureTimer.current !== null) {
+        window.clearTimeout(wheelGestureTimer.current);
+      }
+      wheelGestureTimer.current = window.setTimeout(() => {
+        wheelGestureLock.current = false;
+      }, 700);
+    },
+    [hasOpenLobbyPanel]
+  );
 
   useEffect(() => {
     if (!isSearching) {
@@ -240,21 +392,47 @@ export function App() {
   };
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#0b57d0] text-white">
+    <div
+      className="relative h-screen w-screen overflow-hidden bg-[#0b57d0] text-white"
+      onWheel={handleLobbyWheel}
+      onTouchStart={handleLobbyTouchStart}
+      onTouchEnd={handleLobbyTouchEnd}
+    >
       {/* Full-bleed non-Winterfest 3D Lobby Scene with perspective-matched 4-pad stage */}
       <LobbyScene3D
         outfit={selectedOutfit}
         overlayOpen={isModalOverlayOpen || modePickerOpen}
         lockerOpen={isLockerOpen}
+        bgUrl={backgroundUrl}
+        bgFallbackUrl={backgroundFallbackUrl}
         padConfig={activePadConfig}
         slotStatuses={slotStatuses}
+        partySlots={slots}
+        openSlotId={openSlotId}
+        showNameplate={!isOverlayOpen && hudSettings.showNameplate}
+        hudScale={effectiveHudScale}
+        onSlotToggle={(slotId) =>
+          setOpenSlotId((current) => (current === slotId ? null : slotId))
+        }
+        onSlotAction={handleSlotAction}
+        onSlotHover={setHoveredSlotId}
         hoveredSlotId={hoveredSlotId}
         leaderReady={isSearching}
-        onProjectAnchors={setProjectedAnchors}
       />
 
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-40 h-12 bg-gradient-to-b from-slate-950/45 to-transparent px-3 sm:px-6 lg:px-8">
-        <div className="pointer-events-auto grid h-full grid-cols-[auto_1fr_auto] items-center gap-2">
+      <div className="pointer-events-none fixed inset-0 z-20 flex h-screen w-screen flex-col">
+      <header
+        className="pointer-events-none relative z-40 w-full shrink-0 bg-gradient-to-b from-black/55 via-black/20 to-transparent"
+        style={{ height: `${72 * effectiveHudScale}px` }}
+      >
+        <div
+          className="pointer-events-auto absolute left-1/2 top-0 grid h-[72px] grid-cols-[auto_1fr_auto] items-center gap-2 px-3 sm:px-6 lg:px-8"
+          style={{
+            width: `${100 / effectiveHudScale}%`,
+            transform: `translateX(-50%) scale(${effectiveHudScale})`,
+            transformOrigin: 'top center',
+          }}
+        >
           <div className="flex shrink-0 items-center gap-2.5">
             <button
               type="button"
@@ -278,7 +456,7 @@ export function App() {
           </div>
 
           <nav
-            className="flex min-w-0 items-center justify-center gap-2 overflow-x-auto whitespace-nowrap no-scrollbar md:gap-4 lg:gap-6"
+            className="flex min-w-0 items-center justify-start gap-2 overflow-x-auto whitespace-nowrap no-scrollbar pl-2 md:gap-4 md:pl-4 lg:gap-6"
             aria-label="Lobby navigation"
           >
             {NAV_TABS.map((tab) => {
@@ -287,17 +465,25 @@ export function App() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative shrink-0 rounded-sm px-1.5 py-1 text-[9px] font-extrabold uppercase tracking-[0.1em] transition-colors sm:text-[11px] lg:text-xs lg:tracking-[0.14em] ${
+                  onClick={() =>
+                    setActiveTab(tab.id === 'V-BUCKS' ? 'SHOP' : tab.id)
+                  }
+                  className={`relative shrink-0 py-2 text-[20px] font-black uppercase tracking-wide transition-colors ${
                     isActive
-                      ? 'bg-white text-slate-950'
-                      : 'text-white/85 hover:text-white'
+                      ? 'rounded-[4px] bg-white px-6 text-[#111827] shadow-none ring-0'
+                      : 'rounded-md px-2.5 text-white/85 hover:text-white'
                   }`}
                 >
-                  {tab.label}
-                  {tab.dot && !isActive && (
+                  {tab.dot && (
                     <span
-                      className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-amber-300"
+                      className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-yellow-400 align-middle"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {tab.label}
+                  {tab.cornerDot && (
+                    <span
+                      className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-yellow-400 ring-2 ring-[#071936]"
                       aria-hidden="true"
                     />
                   )}
@@ -306,153 +492,84 @@ export function App() {
             })}
           </nav>
 
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-3 pr-4 sm:pr-6">
             <div
-              className="flex items-center gap-1.5 select-none"
+              className="flex shrink-0 items-center gap-1.5 select-none"
               aria-label={`${vbucks.toLocaleString()} V-Bucks`}
             >
-              <VBucksBadge className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
-              <span className="font-display text-[12px] font-black leading-none tabular-nums text-white sm:text-[14px]">
+              <svg
+                viewBox="0 0 24 24"
+                className="h-5 w-5 fill-none stroke-white sm:h-6 sm:w-6"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10" strokeWidth="1.8" />
+                <path d="M7.5 6.5h3l3.7 10.8 2.3-7.1h-3l1-3.7h4.8l-4.1 12.2h-4L7.5 6.5Z" fill="white" stroke="none" />
+              </svg>
+              <span className="font-display text-base font-extrabold leading-none tabular-nums text-white sm:text-lg">
                 {vbucks.toLocaleString()}
               </span>
             </div>
             <button
               type="button"
               onClick={() => setFriendsOpen((value) => !value)}
-              title="Party & Social"
+              title={`${selectedOutfit.name} — Party & Social`}
               aria-label="Open friends drawer"
-              className="relative flex h-7 w-7 items-center justify-center rounded-full border border-white/25 bg-slate-900/45 text-white/90 transition-colors hover:bg-slate-800/70 sm:h-8 sm:w-8"
+              className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full border-2 border-white/90 bg-slate-900/70 transition-colors hover:border-cyan-200 sm:h-11 sm:w-11"
             >
-              <Users className="h-4 w-4" />
-              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-slate-950 bg-emerald-400" />
+              {selectedOutfit.iconUrl && (
+                <img
+                  src={selectedOutfit.iconUrl}
+                  alt=""
+                  className="h-full w-full object-cover"
+                  draggable={false}
+                />
+              )}
+              <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-slate-950 bg-emerald-400" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen((value) => !value)}
+              title="Settings"
+              aria-label="Open settings"
+              aria-expanded={settingsOpen}
+              className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/30 bg-black/25 text-white/80 transition-colors hover:bg-white/20 hover:text-white sm:h-9 sm:w-9"
+            >
+              <SettingsIcon className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
             </button>
           </div>
         </div>
       </header>
 
-      {/* Compact Player Nameplate above Character (generous padding so READY never clips) */}
-      {!isOverlayOpen && (
-        <div className="pointer-events-none fixed top-[12.5%] left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 rounded-md bg-slate-950/50 backdrop-blur-sm border border-white/12 px-2 py-1">
-          <div className="inline-flex items-center gap-1">
-            <Crown className="w-3.5 h-3.5 text-[#ffd43b] fill-[#ffd43b]/30 shrink-0" />
-            <span className="font-display font-bold text-[14px] tracking-wide text-white leading-none drop-shadow whitespace-nowrap">
-              You
-            </span>
-          </div>
-          <span
-            className={`inline-flex items-center justify-center ui-label text-[9px] leading-none tracking-[0.10em] px-2 py-1 rounded-md whitespace-nowrap border ${
-              isSearching
-                ? 'bg-emerald-500/28 border-emerald-400/50 text-emerald-200'
-                : 'bg-slate-950/45 border-white/10 text-white/80'
-            }`}
-          >
-            {isSearching ? 'Ready' : 'Not Ready'}
+      <main className="pointer-events-none relative min-h-0 flex-1">
+
+      {!isLockerOpen && (
+        <button
+          type="button"
+          onClick={() => setModePickerOpen(true)}
+          aria-label="Featured news: Gear Up - 4"
+          className="pointer-events-auto absolute left-5 top-3 z-10 h-[140px] w-[250px] overflow-hidden rounded-xl border border-white/20 text-left shadow-lg"
+          style={{
+            transform: `scale(${effectiveHudScale})`,
+            transformOrigin: 'top left',
+          }}
+        >
+          <img
+            src="/images/lobby_bg.webp"
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover"
+            draggable={false}
+          />
+          <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
+          <span className="absolute bottom-5 left-3 font-display text-sm font-black uppercase tracking-wide text-white drop-shadow">
+            Gear Up - 4
           </span>
-        </div>
-      )}
-
-      {/* 3 Projected "+" Party Buttons anchored directly over their 3D floor pads */}
-      {!isOverlayOpen && !modePickerOpen && !discoverOpen && (
-        <div className="pointer-events-none fixed inset-0 z-20 hidden md:block">
-          {slots.map((slot) => {
-            const isOpen = openSlotId === slot.id;
-            const anchor = projectedAnchors.find((a) => a.id === slot.id);
-            const isHovered = hoveredSlotId === slot.id;
-            const anchorStyle = anchor
-              ? { left: `${anchor.x}%`, top: `${anchor.y}%` }
-              : undefined;
-            return (
-              <div
-                key={slot.id}
-                style={anchorStyle}
-                onMouseEnter={() => setHoveredSlotId(slot.id)}
-                onMouseLeave={() =>
-                  setHoveredSlotId((curr) => (curr === slot.id ? null : curr))
-                }
-                className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center ${
-                  anchor ? '' : slot.posClass
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setOpenSlotId(isOpen ? null : slot.id)}
-                  aria-label={`${slot.label} party pad`}
-                  className={`group relative w-9 h-9 rounded-full flex items-center justify-center transition-all backdrop-blur-md border shadow-[inset_0_1px_4px_rgba(0,0,0,0.45),0_4px_14px_rgba(0,6,18,0.42)] ${
-                    slot.mode === 'ready'
-                      ? 'bg-emerald-400/22 border-emerald-300/80 text-emerald-100 ring-1 ring-emerald-300/35'
-                      : slot.mode === 'invited'
-                        ? 'bg-amber-400/22 border-amber-300/75 text-amber-200 ring-1 ring-amber-300/30'
-                        : slot.mode === 'fill'
-                          ? 'bg-cyan-400/22 border-cyan-300/75 text-cyan-100 ring-1 ring-cyan-300/30'
-                          : 'bg-slate-950/48 hover:bg-slate-900/70 border-white/22 hover:border-cyan-200/80 text-white/80 hover:text-white'
-                  }`}
-                >
-                  <Plus
-                    className={`w-4 h-4 transition-transform ${
-                      isOpen ? 'rotate-45' : 'group-hover:scale-110'
-                    }`}
-                  />
-                </button>
-
-                {!isOpen && (slot.mode !== 'empty' || isHovered) && (
-                  <span className="mt-1.5 rounded-md bg-slate-950/70 border border-white/12 px-2 py-0.5 ui-label text-[8px] text-white/90 tracking-wider whitespace-nowrap">
-                    {slot.mode === 'ready'
-                      ? 'READY'
-                      : slot.mode === 'fill'
-                        ? 'FILL'
-                        : slot.mode === 'invited'
-                          ? slot.inviteName || 'INVITED'
-                          : 'INVITE / FILL'}
-                  </span>
-                )}
-
-                <AnimatePresence>
-                  {isOpen && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 6, scale: 0.94 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 4, scale: 0.94 }}
-                      transition={{ duration: 0.14 }}
-                      className="mt-2 rounded-xl bg-slate-950/85 backdrop-blur-md border border-white/15 p-1.5 flex flex-col gap-1 min-w-[124px] shadow-xl"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => handleSlotAction(slot.id, 'invite')}
-                        className="w-full rounded-lg px-2.5 py-1.5 text-left ui-label text-[10px] text-white hover:bg-white/15 flex items-center gap-1.5"
-                      >
-                        <UserPlus className="w-3 h-3 text-cyan-300" />
-                        Invite
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSlotAction(slot.id, 'fill')}
-                        className="w-full rounded-lg px-2.5 py-1.5 text-left ui-label text-[10px] text-white hover:bg-white/15"
-                      >
-                        {slot.mode === 'fill' ? 'No Fill' : 'Fill Slot'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSlotAction(slot.id, 'ready')}
-                        className="w-full rounded-lg px-2.5 py-1.5 text-left ui-label text-[10px] text-emerald-300 hover:bg-emerald-500/20"
-                      >
-                        Mark Ready
-                      </button>
-                      {slot.mode !== 'empty' && (
-                        <button
-                          type="button"
-                          onClick={() => handleSlotAction(slot.id, 'clear')}
-                          className="w-full rounded-lg px-2.5 py-1.5 text-left ui-label text-[10px] text-rose-300 hover:bg-rose-500/20"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            );
-          })}
-        </div>
+          <span className="absolute bottom-2.5 left-3 flex items-center gap-1">
+            <span className="h-1.5 w-3 rounded-full bg-white" />
+            <span className="h-1.5 w-1.5 rounded-full bg-white/55" />
+            <span className="h-1.5 w-1.5 rounded-full bg-white/55" />
+            <span className="h-1.5 w-1.5 rounded-full bg-white/55" />
+          </span>
+        </button>
       )}
 
       {/* Compact Translucent Left Slate Card (exact reference proportions) */}
@@ -463,11 +580,11 @@ export function App() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 14 }}
             transition={{ duration: 0.22 }}
-            className="pointer-events-auto fixed bottom-[82px] left-5 sm:left-7 z-20 w-[224px]"
+            className="pointer-events-auto absolute bottom-4 left-5 z-20 w-[250px] max-w-[calc(100vw-2.5rem)] shrink-0 sm:w-[270px]"
           >
-            <div className="bg-slate-950/65 backdrop-blur-md border border-white/10 rounded-2xl px-4 pt-5 pb-3.5 shadow-[0_14px_34px_rgba(0,6,18,0.48)] flex flex-col items-center">
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-white/10 bg-[#1f2329]/80 px-4 py-4 shadow-[0_14px_34px_rgba(0,6,18,0.48)] backdrop-blur-md">
               {/* Compact Title */}
-              <h2 className="font-display font-black italic text-[22px] leading-[1.02] tracking-wide text-center uppercase text-white select-none mb-4">
+              <h2 className="shrink-0 text-center font-display text-[26px] font-black not-italic uppercase leading-[1.02] tracking-tight text-white select-none">
                 {selectedMode.label}
               </h2>
 
@@ -479,7 +596,7 @@ export function App() {
                 disabled={isSearching || !selectedMode.rankedSupported}
                 aria-pressed={isRanked}
                 title="Click to toggle Ranked • Right-click to cycle party size"
-                className={`w-full rounded-xl bg-[#e6e8eb] hover:bg-white active:scale-[0.985] text-[#111827] py-2 px-3 flex flex-col items-center justify-center transition-all disabled:opacity-65 disabled:cursor-not-allowed ${
+                className={`h-[50px] min-h-[50px] w-full shrink-0 rounded-lg bg-[#e5e7eb]/90 px-3 text-[#111827] hover:bg-white active:scale-[0.985] flex flex-col items-center justify-center transition-all disabled:opacity-65 disabled:cursor-not-allowed ${
                   isRanked ? 'ring-2 ring-amber-300/80' : ''
                 }`}
               >
@@ -517,12 +634,12 @@ export function App() {
               <motion.button
                 type="button"
                 whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.97 }}
+                whileTap={{ scale: 0.99 }}
                 onClick={() => setIsSearching((v) => !v)}
-                className={`w-full mt-2.5 rounded-xl py-2.5 px-4 font-display font-black text-[22px] leading-none uppercase tracking-wide transition-colors ${
+                className={`h-[54px] min-h-[54px] w-full shrink-0 rounded-lg px-4 font-display text-[24px] font-black uppercase leading-none tracking-wide transition-colors active:scale-[0.99] ${
                   isSearching
-                    ? 'bg-[#e11d48] hover:bg-[#f43f5e] text-white'
-                    : 'bg-[#fff200] hover:bg-[#fff64d] text-[#0f172a]'
+                    ? 'bg-[#e11d48] hover:brightness-105 text-white'
+                    : 'bg-[#f4ff00] hover:brightness-105 text-[#111827]'
                 }`}
               >
                 {isSearching ? 'CANCEL' : 'PLAY'}
@@ -534,66 +651,70 @@ export function App() {
 
       {/* Bottom-Right Toned-Down LVL & SPRITE Dark-Glass Tiles */}
       {!isOverlayOpen && !discoverOpen && (
-        <div className="pointer-events-auto fixed bottom-[62px] right-5 sm:right-7 z-20 flex flex-col items-end gap-2">
+        <div
+          className="pointer-events-auto absolute bottom-4 right-5 z-20 flex flex-col items-end gap-2"
+          style={{
+            transform: `scale(${effectiveHudScale})`,
+            transformOrigin: 'bottom right',
+          }}
+        >
           <button
             type="button"
             onClick={() => setActiveTab('PASSES')}
             title="View Battle Pass progress"
-            className="relative w-12 h-12 rounded-xl bg-slate-950/55 backdrop-blur-md border border-white/10 hover:border-white/25 flex flex-col items-center justify-center transition-colors"
+            className="flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white backdrop-blur-md transition-colors hover:bg-white/25"
           >
-            <svg className="w-9 h-9 -rotate-90" viewBox="0 0 40 40">
-              <circle
-                cx="20"
-                cy="20"
-                r="16"
-                fill="none"
-                stroke="rgba(255,255,255,0.14)"
-                strokeWidth="3.5"
-              />
-              <circle
-                cx="20"
-                cy="20"
-                r="16"
-                fill="none"
-                stroke="#d8c84a"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                strokeDasharray="100.53"
-                strokeDashoffset="28"
-              />
-            </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
-              <span className="ui-label text-[7px] text-white/60">LVL</span>
-              <span className="font-display font-bold text-[13px] text-white/95 leading-none mt-0.5 tabular-nums">
-                34
-              </span>
-            </div>
+            <span className="ui-label text-[10px] font-bold tracking-wider text-white/75">LVL</span>
+            <span className="font-display text-[24px] font-black leading-none tabular-nums">34</span>
           </button>
 
           <button
             type="button"
-            onClick={() => {
-              setSpriteActive((v) => !v);
-              showToast(!spriteActive ? 'Sprite equipped' : 'Sprite hidden');
-            }}
-            title="Toggle Sprite"
-            className={`w-12 h-12 rounded-xl border backdrop-blur-md flex flex-col items-center justify-center gap-0.5 transition-colors ${
-              spriteActive
-                ? 'bg-slate-800/75 border-cyan-300/45 text-cyan-200'
-                : 'bg-slate-950/55 border-white/10 hover:border-white/25 text-white/70 hover:text-white/90'
-            }`}
+            onClick={() => setActiveTab('COMPETE')}
+            title="View rank"
+            aria-label="View competitive rank"
+            className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white backdrop-blur-md transition-colors hover:bg-white/25"
           >
-            <Sparkles className="w-3.5 h-3.5 opacity-80" />
-            <span className="ui-label text-[7px] tracking-wider">Sprite</span>
+            <Shield className="h-8 w-8" strokeWidth={2.2} />
+            <span className="absolute text-[10px] font-black leading-none">I</span>
           </button>
         </div>
       )}
 
+      </main>
+
       {/* Slim Bottom Discover Tile Strip + EMOTE / BACK / CHAT Triggers */}
       {!isOverlayOpen && !discoverOpen && (
-        <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-20 px-5 sm:px-7 pb-3 pt-2 flex items-end justify-between gap-4">
+        <>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none w-full shrink-0"
+          style={{ height: `${92 * effectiveHudScale}px` }}
+        />
+        <footer
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-30 overflow-hidden"
+          style={{ height: `${92 * effectiveHudScale}px` }}
+        >
+          <div
+            className="pointer-events-none absolute bottom-0 left-1/2 flex h-[92px] items-center gap-3 px-4"
+            style={{
+              width: `${100 / effectiveHudScale}%`,
+              transform: `translateX(-50%) scale(${effectiveHudScale})`,
+              transformOrigin: 'bottom center',
+            }}
+          >
           {/* Clicking any bottom tile pulls up the Discover gamemode drawer */}
-          <div className="pointer-events-auto flex items-end gap-2.5 pb-1.5 overflow-x-auto no-scrollbar max-w-[44vw]">
+          {hudSettings.showModeStrip && (
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setDiscoverOpen(true)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') setDiscoverOpen(true);
+              }}
+              className="pointer-events-auto relative z-0 h-[92px] min-w-0 flex-1 flex items-center gap-2 px-1 overflow-x-auto no-scrollbar cursor-pointer"
+              aria-label="Open Discover game modes"
+            >
             {DISCOVER_TILES.map((tile) => {
               const isSelected = selectedMode.id === tile.modeId;
               return (
@@ -602,11 +723,12 @@ export function App() {
                   type="button"
                   onClick={() => setDiscoverOpen(true)}
                   title={`Browse gamemodes (${tile.title})`}
-                  className={`no-hover-ring group relative w-32 sm:w-36 h-[46px] rounded-lg overflow-hidden border bg-gradient-to-br ${tile.gradient} shrink-0 hover:-translate-y-0.5 ${
+                  className={`no-hover-ring group relative min-w-[190px] sm:min-w-[220px] aspect-video shrink-0 rounded-t-md overflow-hidden border bg-gradient-to-br ${tile.gradient} ${
                     isSelected
                       ? 'border-white/70'
                       : 'border-white/20'
                   }`}
+                  style={{ transform: 'translateY(55%)' }}
                 >
                   <img
                     src={encodeURI(tile.image)}
@@ -618,44 +740,59 @@ export function App() {
                   <span className="absolute top-1 left-1.5 rounded bg-black/60 px-1.5 py-0.5 ui-label text-[7px] text-white/90 tracking-wider">
                     EPIC
                   </span>
+                  <span className="absolute top-1 right-1.5 rounded bg-black/55 px-1.5 py-0.5 ui-label text-[7px] text-emerald-200 tabular-nums">
+                    {tile.id === 'br' ? '184.2K' : tile.id === 'zb-br' ? '142.8K' : '96.4K'}
+                  </span>
                   <span className="absolute bottom-1 left-1.5 right-1.5 text-left font-display font-bold text-[11px] leading-none text-white uppercase truncate drop-shadow">
                     {tile.title}
                   </span>
                 </button>
               );
             })}
-          </div>
+            </div>
+          )}
 
-          {/* Bottom-Right EMOTE / BACK / CHAT triggers */}
-          <div className="pointer-events-auto flex items-center gap-1.5 pb-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab('LOCKER')}
-              className="rounded-lg bg-slate-950/65 hover:bg-slate-900/80 border border-white/12 px-3 py-1.5 ui-label text-[10px] text-white/90 tracking-wider backdrop-blur-md transition-colors"
-            >
-              Emote
-            </button>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent"
+          />
+
+          {/* Bottom-Right BACK / CHAT / EMOTE triggers */}
+          <div className="pointer-events-auto relative z-20 flex items-center gap-1.5 shrink-0 self-center">
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="rounded-lg bg-slate-950/65 hover:bg-slate-900/80 border border-white/12 px-3 py-1.5 ui-label text-[10px] text-white/90 tracking-wider backdrop-blur-md transition-colors"
+              className="h-[44px] min-h-[44px] shrink-0 rounded-full border border-white/15 bg-black/45 px-4 py-1.5 font-sans text-xs font-extrabold uppercase tracking-wide text-white backdrop-blur-md transition-colors hover:bg-black/60"
             >
               Back
             </button>
             <button
               type="button"
               onClick={() => setChatOpen((v) => !v)}
-              className={`rounded-lg border px-3 py-1.5 ui-label text-[10px] tracking-wider backdrop-blur-md transition-colors ${
+              className={`h-[44px] min-h-[44px] shrink-0 rounded-full border px-4 py-1.5 font-sans text-xs font-extrabold uppercase tracking-wide backdrop-blur-md transition-colors ${
                 chatOpen
-                  ? 'bg-white/20 border-white/35 text-white'
-                  : 'bg-slate-950/65 hover:bg-slate-900/80 border-white/12 text-white/90'
+                  ? 'bg-black/60 border-white/25 text-white'
+                  : 'bg-black/45 hover:bg-black/60 border-white/15 text-white'
               }`}
             >
               Chat
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('LOCKER')}
+              className="inline-flex h-[44px] min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-3 py-1.5 font-sans text-xs font-extrabold uppercase tracking-wide text-white backdrop-blur-md transition-colors hover:bg-black/60"
+            >
+              <span className="inline-flex h-4 w-4 items-center justify-center rounded-[3px] bg-white text-[10px] font-black leading-none text-slate-900">
+                B
+              </span>
+              Emote
+            </button>
+          </div>
           </div>
         </footer>
+        </>
       )}
+      </div>
 
       {/* Ephemeral Toast */}
       <AnimatePresence>
@@ -675,7 +812,6 @@ export function App() {
       <AnimatePresence>
         {isLockerOpen && (
           <LockerView
-            onClose={() => setActiveTab('PLAY')}
             onNotify={showToast}
             outfitId={selectedOutfitId}
             onOutfitChange={handleOutfitChange}
@@ -750,6 +886,32 @@ export function App() {
           <SettingsModal
             sfxEnabled={sfxEnabled}
             onToggleSfx={() => setSfxEnabled((v) => !v)}
+            hudScale={hudSettings.hudScale}
+            manualOverride={hudSettings.manualOverride}
+            showNameplate={hudSettings.showNameplate}
+            showModeStrip={hudSettings.showModeStrip}
+            onHudScaleChange={(hudScale) =>
+              setHudSettings((current) => ({ ...current, hudScale }))
+            }
+            onToggleManualOverride={() =>
+              setHudSettings((current) => ({
+                ...current,
+                manualOverride: !current.manualOverride,
+              }))
+            }
+            onToggleNameplate={() =>
+              setHudSettings((current) => ({
+                ...current,
+                showNameplate: !current.showNameplate,
+              }))
+            }
+            onToggleModeStrip={() =>
+              setHudSettings((current) => ({
+                ...current,
+                showModeStrip: !current.showModeStrip,
+              }))
+            }
+            onReset={() => setHudSettings(DEFAULT_HUD_SETTINGS)}
             onClose={() => setSettingsOpen(false)}
           />
         )}

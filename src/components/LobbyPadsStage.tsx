@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
+import { Html } from '@react-three/drei';
+import { Plus, UserPlus } from 'lucide-react';
 import * as THREE from 'three';
 
 export type PadSlotStatus = 'empty' | 'invited' | 'fill' | 'ready';
@@ -38,11 +40,14 @@ export const PAD_STAGE_CONFIGS: Record<string, PadStageConfig> = {
   override: { ...DEFAULT_PAD_STAGE_CONFIG },
 };
 
-export interface ProjectedPadAnchor {
-  id: number; // 0 = left squad, 1 = inner-right squad, 2 = far-right squad
-  x: number; // viewport % (0..100)
-  y: number; // viewport % (0..100)
+export interface LobbyPartySlot {
+  id: number;
+  label: string;
+  mode: PadSlotStatus;
+  inviteName?: string;
 }
+
+export type LobbyPartyAction = 'invite' | 'fill' | 'ready' | 'clear';
 
 export interface LobbyPadsStageProps {
   config: PadStageConfig;
@@ -52,8 +57,13 @@ export interface LobbyPadsStageProps {
   hoveredSlotId: number | null;
   /** Whether the leader is currently ready / searching */
   leaderReady?: boolean;
-  /** Callback invoked with viewport-% anchor positions centered directly on each squad pad */
-  onProjectAnchors?: (anchors: ProjectedPadAnchor[]) => void;
+  partySlots: LobbyPartySlot[];
+  openSlotId: number | null;
+  showNameplate: boolean;
+  hudScale: number;
+  onSlotToggle: (slotId: number) => void;
+  onSlotAction: (slotId: number, action: LobbyPartyAction) => void;
+  onSlotHover: (slotId: number | null) => void;
 }
 
 // Tight 4-pad arc staying well inside the safe center lane
@@ -400,13 +410,14 @@ export const LobbyPadsStage: React.FC<LobbyPadsStageProps> = ({
   slotStatuses,
   hoveredSlotId,
   leaderReady = false,
-  onProjectAnchors,
+  partySlots,
+  openSlotId,
+  showNameplate,
+  hudScale,
+  onSlotToggle,
+  onSlotAction,
+  onSlotHover,
 }) => {
-  const { camera } = useThree();
-  const stageRef = useRef<THREE.Group>(null);
-  const lastEmitRef = useRef(0);
-  const tempVec = useMemo(() => new THREE.Vector3(), []);
-
   const lightShaftMat = useMemo(() => createLeaderLightShaftMaterial(), []);
 
   useEffect(() => {
@@ -428,37 +439,10 @@ export const LobbyPadsStage: React.FC<LobbyPadsStageProps> = ({
     [config.depthZ, config.spreadX]
   );
 
-  // Project each empty pad's `+` button anchor directly over its pad midpoint
-  useFrame(({ clock }) => {
-    if (!onProjectAnchors || !stageRef.current) return;
-    const now = clock.getElapsedTime();
-    if (now - lastEmitRef.current < 0.08) return;
-    lastEmitRef.current = now;
-
-    stageRef.current.updateMatrixWorld(true);
-    const projected: ProjectedPadAnchor[] = squadPositions.map(({ pos }, idx) => {
-      // Midpoint directly on the ring surface (small lift of 0.04 so it sits visually centered)
-      tempVec.set(pos[0], pos[1] + 0.04, pos[2]);
-      tempVec.applyMatrix4(stageRef.current!.matrixWorld);
-      tempVec.project(camera);
-
-      const rawX = (tempVec.x * 0.5 + 0.5) * 100;
-      const rawY = (-tempVec.y * 0.5 + 0.5) * 100;
-      return {
-        id: idx,
-        x: THREE.MathUtils.clamp(rawX, 24, 86),
-        y: THREE.MathUtils.clamp(rawY, 50, 86),
-      };
-    });
-
-    onProjectAnchors(projected);
-  });
-
   const leaderRadius = 0.52 * config.padScale;
 
   return (
     <group
-      ref={stageRef}
       position={[0, config.floorY, 0]}
       rotation={[config.tiltX, 0, 0]}
       name="LobbyPadsStage"
@@ -488,6 +472,168 @@ export const LobbyPadsStage: React.FC<LobbyPadsStageProps> = ({
           hovered={hoveredSlotId === idx}
         />
       ))}
+
+      {showNameplate && (
+        <Html
+          center
+          position={[0, 1.94, 0]}
+          zIndexRange={[30, 10]}
+        >
+          <div
+            className="pointer-events-none inline-flex items-center gap-2.5 whitespace-nowrap text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]"
+            style={{
+              transform: `translateY(calc(-50% - 10px)) scale(${hudScale * 1.2})`,
+              transformOrigin: 'bottom center',
+            }}
+          >
+            <div className="relative h-9 w-7 shrink-0">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 15"
+                className="absolute left-1/2 top-0 z-10 h-4 w-5 -translate-x-1/2"
+              >
+                <path
+                  d="M2 4.5 7 8 12 1.5 17 8l5-3.5-2 9H4l-2-9Z"
+                  fill="#facc15"
+                />
+                <path d="M5 15h14" stroke="#fff1a6" strokeWidth="1.5" />
+              </svg>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 28 30"
+                className="absolute bottom-0 left-1/2 h-7 w-7 -translate-x-1/2"
+              >
+                <defs>
+                  <clipPath id="party-shield-clip">
+                    <path d="M3 2.5h22v14.2C25 22 14 28 14 28S3 22 3 16.7V2.5Z" />
+                  </clipPath>
+                </defs>
+                <path
+                  d="M3 2.5h22v14.2C25 22 14 28 14 28S3 22 3 16.7V2.5Z"
+                  fill="#111827"
+                  stroke="#f8fafc"
+                  strokeWidth="1.5"
+                />
+                <path
+                  d="M3.8 15.4c3-2.3 5.5 1.8 8.6-.2 3.2-2 5.3 2.1 8.4.1 1.2-.8 2.4-.8 3.4-.2v1.6c0 4.3-10.2 9.9-10.2 9.9S3.8 21 3.8 16.7v-1.3Z"
+                  fill="#f8fafc"
+                  clipPath="url(#party-shield-clip)"
+                />
+              </svg>
+              <span className="absolute -bottom-1 -left-1.5 z-20 text-[11px] font-black leading-none text-white drop-shadow">
+                1
+              </span>
+            </div>
+            <div className="flex flex-col">
+              <span className="font-sans text-sm font-extrabold leading-tight tracking-tight text-white sm:text-base">
+                You
+              </span>
+              <span
+                className={`font-sans text-xs font-bold leading-tight sm:text-[13px] ${
+                  leaderReady ? 'text-[#4ade80]' : 'text-[#ff6b57]'
+                }`}
+              >
+                {leaderReady ? 'Ready' : 'Not Ready'}
+              </span>
+            </div>
+          </div>
+        </Html>
+      )}
+
+      {partySlots.map((slot) => {
+        const pad = squadPositions[slot.id];
+        if (!pad) return null;
+        const isOpen = openSlotId === slot.id;
+        return (
+          <Html
+            key={slot.id}
+            center
+            position={[pad.pos[0], pad.pos[1] + 1.05, pad.pos[2]]}
+            zIndexRange={[30, 10]}
+          >
+            <div className="pointer-events-auto relative flex h-10 w-10 items-center justify-center">
+              <button
+                type="button"
+                onClick={() => onSlotToggle(slot.id)}
+                onMouseEnter={() => onSlotHover(slot.id)}
+                onMouseLeave={() => onSlotHover(null)}
+                aria-label={`${slot.label} party pad`}
+                className={`group relative flex h-10 w-10 items-center justify-center rounded-[6px] border-2 text-white/90 shadow-[0_4px_14px_rgba(0,6,18,0.42)] backdrop-blur-sm transition-all hover:bg-white/20 ${
+                  slot.mode === 'ready'
+                    ? 'border-emerald-300/90 bg-emerald-400/25 text-emerald-100'
+                    : slot.mode === 'invited'
+                      ? 'border-amber-300/90 bg-amber-400/25 text-amber-200'
+                      : slot.mode === 'fill'
+                        ? 'border-cyan-300/90 bg-cyan-400/25 text-cyan-100'
+                        : 'border-white/90 bg-white/10 hover:bg-white/20 hover:text-white'
+                }`}
+                style={{
+                  transform: `rotate(-3deg) scale(${hudScale * (hoveredSlotId === slot.id ? 1.1 : 1)})`,
+                }}
+              >
+                <Plus
+                  className={`h-5 w-5 transition-transform ${isOpen ? 'rotate-45' : ''}`}
+                  strokeWidth={1.6}
+                />
+              </button>
+
+              {!isOpen && (slot.mode !== 'empty' || hoveredSlotId === slot.id) && (
+                <span
+                  className="pointer-events-none absolute left-1/2 top-[calc(100%+6px)] -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-slate-950/80 px-2 py-0.5 ui-label text-[8px] tracking-wider text-white/90"
+                  style={{ transform: `translateX(-50%) scale(${hudScale})`, transformOrigin: 'top center' }}
+                >
+                  {slot.mode === 'ready'
+                    ? 'READY'
+                    : slot.mode === 'fill'
+                      ? 'FILL'
+                      : slot.mode === 'invited'
+                        ? slot.inviteName || 'INVITED'
+                        : 'INVITE / FILL'}
+                </span>
+              )}
+
+              {isOpen && (
+                <div
+                  className="absolute left-1/2 top-[calc(100%+8px)] flex min-w-[124px] -translate-x-1/2 flex-col gap-1 rounded-xl border border-white/15 bg-slate-950/90 p-1.5 shadow-xl backdrop-blur-md"
+                  style={{ transform: `translateX(-50%) scale(${hudScale})`, transformOrigin: 'top center' }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSlotAction(slot.id, 'invite')}
+                    className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left ui-label text-[10px] text-white hover:bg-white/15"
+                  >
+                    <UserPlus className="h-3 w-3 text-cyan-300" />
+                    Invite
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSlotAction(slot.id, 'fill')}
+                    className="w-full rounded-lg px-2.5 py-1.5 text-left ui-label text-[10px] text-white hover:bg-white/15"
+                  >
+                    {slot.mode === 'fill' ? 'No Fill' : 'Fill Slot'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSlotAction(slot.id, 'ready')}
+                    className="w-full rounded-lg px-2.5 py-1.5 text-left ui-label text-[10px] text-emerald-300 hover:bg-emerald-500/20"
+                  >
+                    Mark Ready
+                  </button>
+                  {slot.mode !== 'empty' && (
+                    <button
+                      type="button"
+                      onClick={() => onSlotAction(slot.id, 'clear')}
+                      className="w-full rounded-lg px-2.5 py-1.5 text-left ui-label text-[10px] text-rose-300 hover:bg-rose-500/20"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </Html>
+        );
+      })}
 
       {/* Soft cyan boot-bounce pointLight that stays close to the boots and doesn't wash out the torso */}
       <pointLight

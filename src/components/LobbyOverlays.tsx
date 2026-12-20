@@ -104,11 +104,10 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({ tab, onClose }) => {
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-30 flex flex-col justify-center pt-20 pb-6 px-6 pointer-events-auto"
+      className="fixed inset-0 z-30 flex flex-col justify-center pt-20 pb-6 px-6 pointer-events-none"
     >
       <div
-        className="absolute inset-0 bg-[#040d1b]/55 backdrop-blur-[3px]"
-        onClick={onClose}
+        className="pointer-events-none absolute inset-0 bg-[#040d1b]/55 backdrop-blur-[3px]"
         aria-hidden="true"
       />
 
@@ -117,7 +116,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({ tab, onClose }) => {
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 14, scale: 0.985 }}
         transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-        className="relative z-10 w-full max-w-5xl max-h-[calc(100vh-128px)] mx-auto flex flex-col lobby-panel rounded-2xl overflow-hidden"
+        className="pointer-events-auto relative z-10 w-full max-w-5xl max-h-[calc(100vh-128px)] mx-auto flex flex-col lobby-panel rounded-2xl overflow-hidden"
       >
         <div className="h-[3px] w-full bg-gradient-to-r from-cyan-300 via-sky-400 to-yellow-300" />
 

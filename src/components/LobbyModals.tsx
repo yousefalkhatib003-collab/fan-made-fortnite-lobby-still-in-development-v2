@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Check,
+  Heart,
   Mic,
   MicOff,
+  Search,
   Send,
   Settings,
   UserPlus,
@@ -188,11 +190,15 @@ export const BottomDiscoverDrawer: React.FC<ModePickerModalProps> = ({
   onSelect,
   onClose,
 }) => {
-  const activeMode =
-    MODE_OPTIONS.find((m) => m.id === selectedModeId) ?? MODE_OPTIONS[0];
-  const [hoveredMode, setHoveredMode] = useState<ModeOption | null>(null);
-  const displayMode = hoveredMode ?? activeMode;
-  const isCurrent = displayMode.id === selectedModeId;
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('All');
+  const drawerTouchStartY = useRef<number | null>(null);
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [pendingMode, setPendingMode] = useState<ModeOption>(
+    MODE_OPTIONS.find((m) => m.id === selectedModeId) ?? MODE_OPTIONS[1]
+  );
+
+  const categories = ['All', 'Battle Royale', 'Reload', 'Creative / By Epic'];
 
   const PLAYER_COUNTS: Record<string, string> = {
     br: '184.2K',
@@ -201,6 +207,17 @@ export const BottomDiscoverDrawer: React.FC<ModePickerModalProps> = ({
     override: '28.1K',
   };
 
+  const filteredModes = MODE_OPTIONS.filter((mode) => {
+    const matchesSearch = mode.label
+      .toLowerCase()
+      .includes(search.toLowerCase());
+    if (!matchesSearch) return false;
+    if (category === 'All') return true;
+    if (category === 'Reload') return mode.id === 'reload';
+    if (category === 'Creative / By Epic') return mode.id === 'override';
+    return mode.id === 'br' || mode.id === 'zb-br';
+  });
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -208,59 +225,112 @@ export const BottomDiscoverDrawer: React.FC<ModePickerModalProps> = ({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.18 }}
       className="fixed inset-0 z-30 flex flex-col justify-end pointer-events-auto"
+      onWheel={(event) => {
+        if (
+          event.deltaY < -40 &&
+          event.currentTarget.scrollTop <= 0
+        ) {
+          onClose();
+        }
+      }}
     >
-      {/* Clickable transparent upper area to dismiss back to lobby without hiding the character */}
       <div
         className="flex-1 w-full cursor-pointer"
         onClick={onClose}
         aria-label="Close gamemode drawer"
       />
 
-      {/* Pull-up bottom Discover shelf matching the reference screenshot */}
       <motion.div
         initial={{ y: '100%' }}
         animate={{ y: 0 }}
         exit={{ y: '100%' }}
         transition={{ type: 'spring', stiffness: 420, damping: 38 }}
-        className="w-full pt-16 pb-5 px-5 sm:px-7 bg-gradient-to-t from-[#040a14] via-[#06101f]/92 to-transparent"
+        className="w-full h-[78vh] overflow-y-auto lobby-scroll border-t border-white/15 bg-slate-950/92 backdrop-blur-md px-5 sm:px-7 pb-5 pt-4 shadow-[0_-20px_60px_rgba(0,0,0,0.55)]"
+        data-scrollable="true"
+        onWheel={(event) => {
+          const element = event.currentTarget;
+          if (event.deltaY < -40 && element.scrollTop <= 0) {
+            event.stopPropagation();
+            onClose();
+          }
+        }}
+        onTouchStart={(event) => {
+          drawerTouchStartY.current = event.touches[0]?.clientY ?? null;
+        }}
+        onTouchEnd={(event) => {
+          if (drawerTouchStartY.current === null) return;
+          const endY = event.changedTouches[0]?.clientY;
+          const startY = drawerTouchStartY.current;
+          drawerTouchStartY.current = null;
+          if (
+            typeof endY === 'number' &&
+            endY - startY > 40 &&
+            event.currentTarget.scrollTop <= 0
+          ) {
+            onClose();
+          }
+        }}
       >
-        <div className="w-full flex items-end justify-between gap-4 mb-3.5">
-          <div>
-            <h2 className="font-display font-black italic text-3xl sm:text-[38px] leading-[0.95] uppercase tracking-wide text-white drop-shadow-[0_3px_14px_rgba(0,0,0,0.65)]">
-              {displayMode.label}
-            </h2>
-            <p className="text-sm text-white/80 font-sans mt-1 drop-shadow">
-              {isCurrent ? 'Current Lobby' : `${displayMode.subtitle} • Click to switch`}
-            </p>
+        <div className="flex items-center justify-between gap-4 mb-4">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-1 skew-x-[-8deg] bg-[#fff200]" />
+            <div>
+              <div className="ui-label text-[10px] text-cyan-300/90 tracking-[0.16em]">
+                Discover • By Epic
+              </div>
+              <h2 className="heading-display text-3xl sm:text-4xl text-white italic">
+                Game Modes
+              </h2>
+            </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg bg-slate-950/70 hover:bg-slate-900 border border-white/20 px-3.5 py-1.5 ui-label text-[10px] text-white/90 tracking-wider flex items-center gap-1.5 backdrop-blur-md"
+            className="rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 px-3.5 py-2 ui-label text-[10px] text-white/90 tracking-wider flex items-center gap-1.5 backdrop-blur-md"
           >
             <X className="w-3.5 h-3.5" />
-            Close
+            Back
           </button>
         </div>
 
-        {/* Horizontal row of large 16:9 gamemode cards (padded so hover lift & white ring never clip) */}
-        <div className="flex items-stretch gap-3.5 overflow-x-auto pt-2.5 pb-2 px-1.5 lobby-scroll">
-          {MODE_OPTIONS.filter((m) => Boolean(m.image)).map((mode) => {
-            const active = mode.id === selectedModeId;
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
+          <label className="relative flex-1 max-w-md">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-cyan-300/80" />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search game modes"
+              className="w-full h-10 rounded-lg border border-white/15 bg-black/30 pl-10 pr-3 text-sm text-white placeholder-white/40 focus:outline-none focus:border-cyan-300/70"
+            />
+          </label>
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {categories.map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setCategory(item)}
+                className={`shrink-0 rounded-lg px-3 py-2 ui-label text-[10px] border transition-colors ${
+                  category === item
+                    ? 'bg-white text-slate-950 border-white'
+                    : 'bg-white/[0.06] text-white/75 border-white/15 hover:border-cyan-300/60'
+                }`}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {filteredModes.map((mode) => {
+            const active = mode.id === pendingMode.id;
             return (
               <button
                 key={mode.id}
                 type="button"
-                onMouseEnter={() => setHoveredMode(mode)}
-                onMouseLeave={() => setHoveredMode(null)}
-                onFocus={() => setHoveredMode(mode)}
-                onBlur={() => setHoveredMode(null)}
-                onClick={() => {
-                  onSelect(mode);
-                  onClose();
-                }}
-                className={`group relative w-[230px] sm:w-[258px] aspect-[16/9.5] rounded-xl overflow-hidden border shrink-0 bg-[#0b1f35] transition-transform hover:-translate-y-1 ${
+                onClick={() => setPendingMode(mode)}
+                className={`group relative aspect-[16/9] rounded-xl overflow-hidden border shrink-0 bg-[#0b1f35] text-left transition-transform hover:-translate-y-1 ${
                   active
                     ? 'border-white ring-2 ring-white/80 shadow-[0_0_24px_rgba(255,255,255,0.22)]'
                     : 'border-white/20 hover:border-white'
@@ -296,6 +366,38 @@ export const BottomDiscoverDrawer: React.FC<ModePickerModalProps> = ({
                     <Check className="w-2.5 h-2.5 stroke-[3]" /> Active
                   </span>
                 )}
+                {!active && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Favorite ${mode.label}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setFavorites((current) =>
+                        current.includes(mode.id)
+                          ? current.filter((id) => id !== mode.id)
+                          : [...current, mode.id]
+                      );
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter' && event.key !== ' ') return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setFavorites((current) =>
+                        current.includes(mode.id)
+                          ? current.filter((id) => id !== mode.id)
+                          : [...current, mode.id]
+                      );
+                    }}
+                    className={`absolute top-2 right-2 w-7 h-7 rounded-md border backdrop-blur-md flex items-center justify-center cursor-pointer ${
+                      favorites.includes(mode.id)
+                        ? 'bg-[#fff200] border-[#fff200] text-[#0f172a]'
+                        : 'bg-black/55 border-white/25 text-white/85'
+                    }`}
+                  >
+                    <Heart className={`w-3.5 h-3.5 ${favorites.includes(mode.id) ? 'fill-current' : ''}`} />
+                  </span>
+                )}
 
                 {/* Bottom info bar */}
                 <div className="absolute inset-x-0 bottom-0 px-2.5 pb-2 pt-4 flex items-end justify-between gap-2 text-left">
@@ -310,6 +412,23 @@ export const BottomDiscoverDrawer: React.FC<ModePickerModalProps> = ({
               </button>
             );
           })}
+        </div>
+
+        <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/10 pt-4">
+          <div>
+            <div className="ui-label text-[9px] text-cyan-300/80">Selected</div>
+            <div className="heading-display-bold text-xl text-white">{pendingMode.label}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onSelect(pendingMode);
+              onClose();
+            }}
+            className="min-w-[180px] rounded-lg bg-[#fff200] hover:bg-[#fff64d] px-5 py-3 text-[#0f172a] font-display font-black text-lg uppercase tracking-wide transition-colors"
+          >
+            Select Mode
+          </button>
         </div>
       </motion.div>
     </motion.div>
@@ -488,12 +607,30 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 interface SettingsModalProps {
   sfxEnabled: boolean;
   onToggleSfx: () => void;
+  hudScale: number;
+  manualOverride: boolean;
+  showNameplate: boolean;
+  showModeStrip: boolean;
+  onHudScaleChange: (scale: number) => void;
+  onToggleManualOverride: () => void;
+  onToggleNameplate: () => void;
+  onToggleModeStrip: () => void;
+  onReset: () => void;
   onClose: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   sfxEnabled,
   onToggleSfx,
+  hudScale,
+  manualOverride,
+  showNameplate,
+  showModeStrip,
+  onHudScaleChange,
+  onToggleManualOverride,
+  onToggleNameplate,
+  onToggleModeStrip,
+  onReset,
   onClose,
 }) => {
   return (
@@ -530,6 +667,95 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="p-6 space-y-4">
+          <div className="rounded-2xl bg-white/[0.06] border border-white/10 px-4 py-4">
+            <div className="flex items-center justify-between mb-3">
+              <span className="font-display font-bold text-lg text-white">HUD Scale</span>
+              <span className="ui-label text-xs text-cyan-300 tabular-nums">
+                {manualOverride ? `${Math.round(hudScale * 100)}% Multiplier` : '112% Auto'}
+              </span>
+            </div>
+            <input
+              type="range"
+              min="0.75"
+              max="1.35"
+              step="0.05"
+              value={hudScale}
+              onChange={(event) => onHudScaleChange(Number(event.target.value))}
+              aria-label="HUD Scale"
+              disabled={!manualOverride}
+              className="w-full accent-[#fff200] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+            />
+            <div className="mt-1 flex justify-between ui-label text-[9px] text-white/40">
+              <span>75%</span>
+              <span>135%</span>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between rounded-2xl bg-white/[0.06] border border-white/10 px-4 py-3">
+            <div>
+              <span className="block font-display font-bold text-lg text-white">
+                Manual HUD Scale
+              </span>
+              <span className="ui-label text-[9px] text-white/45">
+                {manualOverride ? 'Custom multiplier enabled' : 'Auto-fit baseline locked'}
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Unlock manual HUD scale"
+              aria-checked={manualOverride}
+              onClick={onToggleManualOverride}
+              className={`w-12 h-7 rounded-full p-1 transition-colors ${
+                manualOverride ? 'bg-cyan-400' : 'bg-white/15'
+              }`}
+            >
+              <span
+                className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  manualOverride ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between rounded-2xl bg-white/[0.06] border border-white/10 px-4 py-3">
+            <span className="font-display font-bold text-lg text-white">Show Nameplate</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showNameplate}
+              onClick={onToggleNameplate}
+              className={`w-12 h-7 rounded-full p-1 transition-colors ${
+                showNameplate ? 'bg-cyan-400' : 'bg-white/15'
+              }`}
+            >
+              <span
+                className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  showNameplate ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between rounded-2xl bg-white/[0.06] border border-white/10 px-4 py-3">
+            <span className="font-display font-bold text-lg text-white">Bottom Mode Strip</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showModeStrip}
+              onClick={onToggleModeStrip}
+              className={`w-12 h-7 rounded-full p-1 transition-colors ${
+                showModeStrip ? 'bg-cyan-400' : 'bg-white/15'
+              }`}
+            >
+              <span
+                className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  showModeStrip ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
           <div className="flex items-center justify-between rounded-2xl bg-white/[0.06] border border-white/10 px-4 py-3">
             <div className="flex items-center gap-2.5">
               <Volume2 className="w-4 h-4 text-cyan-300" />
@@ -538,6 +764,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               onClick={onToggleSfx}
+              role="switch"
+              aria-checked={sfxEnabled}
               className={`rounded-lg px-4 py-1 ui-label text-[11px] font-black transition-colors ${
                 sfxEnabled
                   ? 'bg-emerald-400 text-[#042316]'
@@ -547,6 +775,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {sfxEnabled ? 'ON' : 'OFF'}
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={onReset}
+            className="w-full rounded-lg py-2.5 border border-white/15 bg-white/[0.06] hover:bg-white/12 text-white/85 font-display font-bold text-base uppercase tracking-wide transition-colors"
+          >
+            Reset to Defaults
+          </button>
 
           <button
             type="button"

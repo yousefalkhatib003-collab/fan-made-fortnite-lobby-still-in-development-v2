@@ -20,9 +20,10 @@ import * as THREE from 'three';
 import {
   DEFAULT_PAD_STAGE_CONFIG,
   LobbyPadsStage,
+  type LobbyPartyAction,
+  type LobbyPartySlot,
   type PadSlotStatus,
   type PadStageConfig,
-  type ProjectedPadAnchor,
 } from './LobbyPadsStage';
 import {
   DEFAULT_OUTFIT_ID,
@@ -32,6 +33,7 @@ import {
 } from '../data/lockerskins';
 
 const SKIN_MODEL_URL = '/models/skin.glb';
+const DEFAULT_LOBBY_BG_URL = '/images/lobby_bg.webp';
 interface ChrisIdlePoseOffset {
   axis: readonly [number, number, number];
   baseAngle: number;
@@ -147,26 +149,31 @@ const PAD_SURFACE_Y = -0.06;
 const MIN_SAFE_SCALE = 0.00001;
 const MAX_SAFE_SCALE = 1000;
 
-interface PointerRef {
-  current: { x: number; y: number };
-}
-
 export interface LobbyScene3DProps {
   outfit?: LockerSkin;
   /** Subtle darkening/blur focus when a full modal overlay (SHOP, PASSES, etc.) is open */
   overlayOpen?: boolean;
   /** Shifts camera smoothly so the live 3D character frames cleanly in the right half of LOCKER */
   lockerOpen?: boolean;
+  /** Active gamemode background image, used outside the Locker studio view */
+  bgUrl?: string;
+  /** Fallback image used when the active gamemode background fails to load */
+  bgFallbackUrl?: string;
   /** Per-gamemode 4-pad stage configuration */
   padConfig?: PadStageConfig;
   /** Statuses for the 3 empty squad pads (left, right-inner, far-right) */
   slotStatuses?: [PadSlotStatus, PadSlotStatus, PadSlotStatus];
+  partySlots: LobbyPartySlot[];
+  openSlotId: number | null;
+  showNameplate: boolean;
+  hudScale: number;
+  onSlotToggle: (slotId: number) => void;
+  onSlotAction: (slotId: number, action: LobbyPartyAction) => void;
+  onSlotHover: (slotId: number | null) => void;
   /** Currently hovered squad slot index (0..2) */
   hoveredSlotId?: number | null;
   /** Whether the leader is currently ready / searching */
   leaderReady?: boolean;
-  /** Viewport-% projected anchor positions for the 3 squad pads */
-  onProjectAnchors?: (anchors: ProjectedPadAnchor[]) => void;
 }
 
 /**
@@ -215,28 +222,23 @@ class ModelErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryStat
 }
 
 /**
- * Fixed front-lobby camera with subtle, damped mouse parallax tilt.
- * No OrbitControls / drag-spinning allowed.
+ * Fixed front-lobby camera with a smooth framing shift only when the Locker opens.
  */
-const ParallaxCameraRig: React.FC<{ pointerRef: PointerRef; lockerOpen: boolean }> = ({
-  pointerRef,
-  lockerOpen,
-}) => {
+const LobbyCameraRig: React.FC<{ lockerOpen: boolean }> = ({ lockerOpen }) => {
   const { camera } = useThree();
   const smoothPos = useRef(new THREE.Vector3(BASE_CAM_X, BASE_CAM_Y, BASE_CAM_Z));
   const smoothTarget = useRef(CAM_TARGET.clone());
 
-  useFrame(({ clock }, delta) => {
+  useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
-    const t = clock.getElapsedTime();
 
     // Shift camera & target left in Locker mode so the character centers in the right half of the viewport
     const panX = lockerOpen ? -0.92 : 0;
     const zoomZ = lockerOpen ? 4.32 : BASE_CAM_Z;
     const targetYOffset = lockerOpen ? 0.05 : 0;
 
-    const targetX = BASE_CAM_X + panX + pointerRef.current.x * (lockerOpen ? 0.06 : 0.14) + Math.sin(t * 0.45) * 0.012;
-    const targetY = BASE_CAM_Y + targetYOffset + pointerRef.current.y * (lockerOpen ? 0.025 : 0.045) + Math.sin(t * 0.72) * 0.008;
+    const targetX = BASE_CAM_X + panX;
+    const targetY = BASE_CAM_Y + targetYOffset;
 
     smoothPos.current.x = THREE.MathUtils.lerp(smoothPos.current.x, targetX, dt * 4.2);
     smoothPos.current.y = THREE.MathUtils.lerp(smoothPos.current.y, targetY, dt * 4.2);
@@ -1048,12 +1050,22 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
   outfit,
   overlayOpen = false,
   lockerOpen = false,
+  bgUrl = DEFAULT_LOBBY_BG_URL,
+  bgFallbackUrl = DEFAULT_LOBBY_BG_URL,
   padConfig = DEFAULT_PAD_STAGE_CONFIG,
   slotStatuses = ['empty', 'empty', 'empty'],
+  partySlots,
+  openSlotId,
+  showNameplate,
+  hudScale,
+  onSlotToggle,
+  onSlotAction,
+  onSlotHover,
   hoveredSlotId = null,
   leaderReady = false,
-  onProjectAnchors,
 }) => {
+  const [useBgFallback, setUseBgFallback] = useState(false);
+  const [bgFailed, setBgFailed] = useState(false);
   const [debugEmptyMessage, setDebugEmptyMessage] = useState<string | null>(null);
   const [modelPreloadIndex, setModelPreloadIndex] = useState<number | null>(null);
   const modelPreloadTimerRef = useRef<number | null>(null);
@@ -1092,33 +1104,14 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
     );
   }, []);
 
+  useEffect(() => {
+    setUseBgFallback(false);
+    setBgFailed(false);
+  }, [bgUrl, bgFallbackUrl]);
+
   const isDebugMode = useMemo(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('debug') === '1';
-  }, []);
-
-  const pointerRef = useRef({ x: 0, y: 0 });
-
-  useEffect(() => {
-    const handlePointerMove = (e: PointerEvent) => {
-      const nx = (e.clientX / window.innerWidth) * 2 - 1;
-      const ny = -(e.clientY / window.innerHeight) * 2 + 1;
-      pointerRef.current.x = THREE.MathUtils.clamp(nx, -1, 1);
-      pointerRef.current.y = THREE.MathUtils.clamp(ny, -1, 1);
-    };
-
-    const handlePointerLeave = () => {
-      pointerRef.current.x = 0;
-      pointerRef.current.y = 0;
-    };
-
-    window.addEventListener('pointermove', handlePointerMove, { passive: true });
-    document.addEventListener('pointerleave', handlePointerLeave);
-
-    return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      document.removeEventListener('pointerleave', handlePointerLeave);
-    };
   }, []);
 
   const handleInspectionComplete = useMemo(
@@ -1136,19 +1129,33 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
     modelPreloadIndex === null ? undefined : LOCKER_SKINS[modelPreloadIndex];
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#1b78f2] via-[#0c4da2] to-[#062963]"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage:
-            'radial-gradient(ellipse at 52% 38%, rgba(94, 174, 255, 0.3) 0%, transparent 58%)',
-        }}
-      />
+    <div className="fixed inset-0 z-0 h-screen w-screen overflow-hidden">
+      {lockerOpen ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 48% 58%, #1d86e1 0%, #0d4fa6 45%, #051c48 100%)',
+          }}
+        />
+      ) : bgFailed ? (
+        <div className="pointer-events-none absolute inset-0 bg-[#0b57d0]" />
+      ) : (
+        <img
+          src={encodeURI(useBgFallback ? bgFallbackUrl : bgUrl)}
+          alt="Fortnite Lobby Background"
+          onError={() => {
+            if (!useBgFallback && bgFallbackUrl !== bgUrl) {
+              setUseBgFallback(true);
+            } else {
+              setBgFailed(true);
+            }
+          }}
+          className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-center"
+          draggable={false}
+        />
+      )}
 
       <Canvas
         shadows
@@ -1160,12 +1167,12 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.12,
         }}
-        style={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none' }}
+        style={{ position: 'absolute', inset: 0, zIndex: 0 }}
         className={`absolute inset-0 z-0 h-full w-full transition-all duration-300 pointer-events-none ${
           overlayOpen ? 'blur-[2px] brightness-[0.72]' : ''
         }`}
       >
-        <ParallaxCameraRig pointerRef={pointerRef} lockerOpen={lockerOpen} />
+        <LobbyCameraRig lockerOpen={lockerOpen} />
 
         {/* 3-point + bounce lighting rig matched to non-Winterfest sky */}
         {/* Cool hemisphere fill */}
@@ -1212,35 +1219,45 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
           />
         </Environment>
 
-        {/* Perspective-matched 4-pad Fortnite squad stage */}
-        <LobbyPadsStage
-          config={padConfig}
-          slotStatuses={slotStatuses}
-          hoveredSlotId={hoveredSlotId}
-          leaderReady={leaderReady}
-          onProjectAnchors={onProjectAnchors}
-        />
+        <group position={[0, -0.28, 0]} scale={1.15} name="LobbyPartyStage">
+          {/* Perspective-matched 4-pad Fortnite squad stage */}
+          {!lockerOpen && (
+            <LobbyPadsStage
+              config={padConfig}
+              slotStatuses={slotStatuses}
+              hoveredSlotId={hoveredSlotId}
+              leaderReady={leaderReady}
+              partySlots={partySlots}
+              openSlotId={openSlotId}
+              showNameplate={showNameplate}
+              hudScale={hudScale}
+              onSlotToggle={onSlotToggle}
+              onSlotAction={onSlotAction}
+              onSlotHover={onSlotHover}
+            />
+          )}
 
-        {/* Soft contact shadow directly under boots on Pad 0 */}
-        <ContactShadows
-          position={[0, padConfig.floorY + 0.011, 0]}
-          opacity={0.78}
-          scale={1.45 * padConfig.padScale}
-          blur={1.55}
-          far={1.4}
-          color="#021321"
-        />
+          {/* Soft contact shadow directly under boots on Pad 0 */}
+          <ContactShadows
+            position={[0, padConfig.floorY + 0.011, 0]}
+            opacity={0.78}
+            scale={1.45 * padConfig.padScale}
+            blur={1.55}
+            far={1.4}
+            color="#021321"
+          />
 
-        {/* Character model standing squarely on Pad 0 */}
-        <DeferredSkinModel
-          skin={selectedSkin}
-          debugPose={isDebugMode}
-          floorY={padConfig.floorY}
-          groundOffsetY={padConfig.groundOffsetY}
-          fallback={placeholderCharacter}
-          onModelReady={startModelPreloading}
-          onInspectionComplete={handleInspectionComplete}
-        />
+          {/* Character model standing squarely on Pad 0 */}
+          <DeferredSkinModel
+            skin={selectedSkin}
+            debugPose={isDebugMode}
+            floorY={padConfig.floorY}
+            groundOffsetY={padConfig.groundOffsetY}
+            fallback={placeholderCharacter}
+            onModelReady={startModelPreloading}
+            onInspectionComplete={handleInspectionComplete}
+          />
+        </group>
         {preloadSkin && (
           <ModelErrorBoundary
             key={preloadSkin.modelUrl}
