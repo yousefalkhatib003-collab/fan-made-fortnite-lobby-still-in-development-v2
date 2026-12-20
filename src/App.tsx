@@ -29,6 +29,7 @@ import {
   OUTFIT_STORAGE_KEY,
   type OutfitId,
 } from './data/lockerskins';
+import { publicAssetUrl } from './utils/publicAssetUrl';
 
 interface NavTabDef {
   id: 'PLAY' | 'V-BUCKS' | OverlayTab;
@@ -71,21 +72,21 @@ const DISCOVER_TILES = [
     id: 'br',
     modeId: 'br',
     title: 'Battle Royale',
-    image: '/images/battle royale.webp',
+    image: publicAssetUrl('images/battle royale.webp'),
     gradient: 'from-sky-900/90 to-slate-950/90',
   },
   {
     id: 'zb-br',
     modeId: 'zb-br',
     title: 'Zero Build',
-    image: '/images/zero build battle royale.webp',
+    image: publicAssetUrl('images/zero build battle royale.webp'),
     gradient: 'from-cyan-900/90 to-slate-950/90',
   },
   {
     id: 'reload',
     modeId: 'reload',
     title: 'Reload',
-    image: '/images/reload.webp',
+    image: publicAssetUrl('images/reload.webp'),
     gradient: 'from-indigo-900/90 to-slate-950/90',
   },
 ];
@@ -142,14 +143,16 @@ function formatElapsed(seconds: number): string {
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('PLAY');
-  const [selectedOutfitId, setSelectedOutfitId] = useState<OutfitId>(() => {
+  const [selectedOutfitId, setSelectedOutfitId] = useState<OutfitId | null>(() => {
     const storedOutfitId = window.localStorage.getItem(OUTFIT_STORAGE_KEY);
+    if (storedOutfitId === 'none') return null;
     const resolvedOutfitId = getLockerSkin(storedOutfitId).id;
     if (storedOutfitId !== resolvedOutfitId) {
       window.localStorage.setItem(OUTFIT_STORAGE_KEY, resolvedOutfitId);
     }
     return resolvedOutfitId;
   });
+  const [lockerPickerOpen, setLockerPickerOpen] = useState(false);
   const [selectedMode, setSelectedMode] = useState<ModeOption>(MODE_OPTIONS[1]); // Battle Royale
   const [partyIndex, setPartyIndex] = useState(0); // SOLO
   const [isRanked, setIsRanked] = useState(false);
@@ -181,11 +184,12 @@ export function App() {
   const [hoveredSlotId, setHoveredSlotId] = useState<number | null>(null);
   const activePadConfig =
     PAD_STAGE_CONFIGS[selectedMode.id] ?? DEFAULT_PAD_STAGE_CONFIG;
-  const backgroundUrl = selectedMode.bgImage ?? '/images/lobby_bg.webp';
+  const backgroundUrl =
+    selectedMode.bgImage ?? publicAssetUrl('images/lobby_bg.webp');
   const backgroundFallbackUrl =
     selectedMode.id === 'reload'
-      ? selectedMode.image ?? '/images/reload.webp'
-      : '/images/lobby_bg.webp';
+      ? selectedMode.image ?? publicAssetUrl('images/reload.webp')
+      : publicAssetUrl('images/lobby_bg.webp');
 
   const slotStatuses = useMemo<[PadSlotStatus, PadSlotStatus, PadSlotStatus]>(
     () => [slots[0].mode, slots[1].mode, slots[2].mode],
@@ -196,13 +200,14 @@ export function App() {
     setToast(msg);
   }, []);
 
-  const handleOutfitChange = useCallback((outfitId: OutfitId) => {
+  const handleOutfitChange = useCallback((outfitId: OutfitId | null) => {
     setSelectedOutfitId(outfitId);
-    window.localStorage.setItem(OUTFIT_STORAGE_KEY, outfitId);
+    window.localStorage.setItem(OUTFIT_STORAGE_KEY, outfitId ?? 'none');
   }, []);
 
   const partySize: PartySize = PARTY_SIZES[partyIndex];
-  const selectedOutfit = getLockerSkin(selectedOutfitId);
+  const selectedOutfit = selectedOutfitId ? getLockerSkin(selectedOutfitId) : null;
+  const avatarOutfit = selectedOutfit ?? getLockerSkin(null);
   const isLockerOpen = activeTab === 'LOCKER';
   const isOverlayOpen = activeTab !== 'PLAY';
   const isModalOverlayOpen = isOverlayOpen && !isLockerOpen;
@@ -403,6 +408,7 @@ export function App() {
         outfit={selectedOutfit}
         overlayOpen={isModalOverlayOpen || modePickerOpen}
         lockerOpen={isLockerOpen}
+        lockerPickerOpen={lockerPickerOpen}
         bgUrl={backgroundUrl}
         bgFallbackUrl={backgroundFallbackUrl}
         padConfig={activePadConfig}
@@ -422,7 +428,9 @@ export function App() {
 
       <div className="pointer-events-none fixed inset-0 z-20 flex h-screen w-screen flex-col">
       <header
-        className="pointer-events-none relative z-40 w-full shrink-0 bg-gradient-to-b from-black/55 via-black/20 to-transparent"
+        className={`pointer-events-none relative z-40 w-full shrink-0 bg-gradient-to-b from-black/55 via-black/20 to-transparent ${
+          lockerPickerOpen ? 'hidden' : ''
+        }`}
         style={{ height: `${72 * effectiveHudScale}px` }}
       >
         <div
@@ -512,13 +520,13 @@ export function App() {
             <button
               type="button"
               onClick={() => setFriendsOpen((value) => !value)}
-              title={`${selectedOutfit.name} — Party & Social`}
+              title={`${avatarOutfit.name} — Party & Social`}
               aria-label="Open friends drawer"
               className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full border-2 border-white/90 bg-slate-900/70 transition-colors hover:border-cyan-200 sm:h-11 sm:w-11"
             >
-              {selectedOutfit.iconUrl && (
+              {avatarOutfit.iconUrl && (
                 <img
-                  src={selectedOutfit.iconUrl}
+                  src={avatarOutfit.iconUrl}
                   alt=""
                   className="h-full w-full object-cover"
                   draggable={false}
@@ -554,7 +562,7 @@ export function App() {
           }}
         >
           <img
-            src="/images/lobby_bg.webp"
+            src={publicAssetUrl('images/lobby_bg.webp')}
             alt=""
             className="absolute inset-0 h-full w-full object-cover"
             draggable={false}
@@ -731,7 +739,7 @@ export function App() {
                   style={{ transform: 'translateY(55%)' }}
                 >
                   <img
-                    src={encodeURI(tile.image)}
+                    src={tile.image}
                     alt={tile.title}
                     className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-200 group-hover:scale-105"
                     draggable={false}
@@ -815,6 +823,7 @@ export function App() {
             onNotify={showToast}
             outfitId={selectedOutfitId}
             onOutfitChange={handleOutfitChange}
+            onPickerStateChange={setLockerPickerOpen}
           />
         )}
       </AnimatePresence>

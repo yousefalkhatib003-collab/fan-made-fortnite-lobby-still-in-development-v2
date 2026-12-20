@@ -452,7 +452,7 @@ export const LobbyPadsStage: React.FC<LobbyPadsStageProps> = ({
         <planeGeometry args={[1.65, 2.85]} />
       </mesh>
 
-      {/* Pad 0: Center Leader Ring directly beneath /models/skin.glb */}
+      {/* Pad 0: Center Leader Ring directly beneath the equipped skin */}
       <LobbyPad
         name="Pad_0_Leader"
         position={LEADER_BASE_POS}

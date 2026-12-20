@@ -31,9 +31,10 @@ import {
   LOCKER_SKINS,
   type LockerSkin,
 } from '../data/lockerskins';
+import { publicAssetUrl } from '../utils/publicAssetUrl';
 
-const SKIN_MODEL_URL = '/models/skin.glb';
-const DEFAULT_LOBBY_BG_URL = '/images/lobby_bg.webp';
+const SKIN_MODEL_URL = getLockerSkin(DEFAULT_OUTFIT_ID).modelUrl;
+const DEFAULT_LOBBY_BG_URL = publicAssetUrl('images/lobby_bg.webp');
 interface ChrisIdlePoseOffset {
   axis: readonly [number, number, number];
   baseAngle: number;
@@ -150,11 +151,13 @@ const MIN_SAFE_SCALE = 0.00001;
 const MAX_SAFE_SCALE = 1000;
 
 export interface LobbyScene3DProps {
-  outfit?: LockerSkin;
+  outfit?: LockerSkin | null;
   /** Subtle darkening/blur focus when a full modal overlay (SHOP, PASSES, etc.) is open */
   overlayOpen?: boolean;
   /** Shifts camera smoothly so the live 3D character frames cleanly in the right half of LOCKER */
   lockerOpen?: boolean;
+  /** Reframes the Locker character to the left when the item picker is active */
+  lockerPickerOpen?: boolean;
   /** Active gamemode background image, used outside the Locker studio view */
   bgUrl?: string;
   /** Fallback image used when the active gamemode background fails to load */
@@ -184,12 +187,31 @@ interface ErrorBoundaryProps {
   fallback: React.ReactNode;
   children: React.ReactNode;
   modelUrl?: string;
-  onError?: () => void;
+  onError?: (error: Error) => void;
   resetKey?: string;
 }
 
 interface ErrorBoundaryState {
   hasError: boolean;
+}
+
+interface ModelLoadFailure {
+  modelUrl: string;
+  category: string;
+  details: string;
+}
+
+function describeModelLoadFailure(error: Error) {
+  const details = error.message || String(error);
+  const status = details.match(/(?:HTTP\s*|responded with\s*)(\d{3})/i)?.[1];
+  const missingFile = status === '404' || /\bnot found\b/i.test(details);
+
+  return {
+    category: missingFile
+      ? 'Skin asset missing (HTTP 404)'
+      : 'Skin request or GLTF parse failure',
+    details,
+  };
 }
 
 class ModelErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
@@ -206,11 +228,13 @@ class ModelErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryStat
   }
 
   componentDidCatch(error: Error) {
-    console.warn(
-      `[LobbyScene3D] Failed to load model ${this.props.modelUrl ?? '(unknown URL)'}.`,
-      error
+    const modelUrl = this.props.modelUrl ?? '(unknown URL)';
+    const failure = describeModelLoadFailure(error);
+    console.error(
+      `[LobbyScene3D] ${failure.category}: ${modelUrl}`,
+      { message: failure.details, error }
     );
-    this.props.onError?.();
+    this.props.onError?.(error);
   }
 
   render() {
@@ -224,7 +248,10 @@ class ModelErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryStat
 /**
  * Fixed front-lobby camera with a smooth framing shift only when the Locker opens.
  */
-const LobbyCameraRig: React.FC<{ lockerOpen: boolean }> = ({ lockerOpen }) => {
+const LobbyCameraRig: React.FC<{
+  lockerOpen: boolean;
+  lockerPickerOpen: boolean;
+}> = ({ lockerOpen, lockerPickerOpen }) => {
   const { camera } = useThree();
   const smoothPos = useRef(new THREE.Vector3(BASE_CAM_X, BASE_CAM_Y, BASE_CAM_Z));
   const smoothTarget = useRef(CAM_TARGET.clone());
@@ -232,8 +259,8 @@ const LobbyCameraRig: React.FC<{ lockerOpen: boolean }> = ({ lockerOpen }) => {
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
 
-    // Shift camera & target left in Locker mode so the character centers in the right half of the viewport
-    const panX = lockerOpen ? -0.92 : 0;
+    // Reframe the character into the left or right half for the two Locker layouts.
+    const panX = lockerPickerOpen ? 0.92 : lockerOpen ? -0.92 : 0;
     const zoomZ = lockerOpen ? 4.32 : BASE_CAM_Z;
     const targetYOffset = lockerOpen ? 0.05 : 0;
 
@@ -375,6 +402,7 @@ interface SkinModelProps {
   idlePose?: LockerSkin['idlePose'];
   targetHeight?: number;
   modelUrl?: string;
+  onGroundPosition?: (position: [number, number]) => void;
   onModelReady?: () => void;
   onInspectionComplete?: (visibleMeshCount: number, detail?: string) => void;
 }
@@ -432,8 +460,7 @@ function computeMeshWorldBox(mesh: THREE.Mesh): THREE.Box3 {
     const skinned = mesh as THREE.SkinnedMesh;
     const temp = new THREE.Vector3();
     skinned.skeleton?.update();
-    const step = Math.max(1, Math.floor(posAttr.count / 1200));
-    for (let i = 0; i < posAttr.count; i += step) {
+    for (let i = 0; i < posAttr.count; i += 1) {
       temp.fromBufferAttribute(posAttr, i);
       skinned.applyBoneTransform(i, temp);
       temp.applyMatrix4(skinned.matrixWorld);
@@ -449,8 +476,36 @@ function computeMeshWorldBox(mesh: THREE.Mesh): THREE.Box3 {
   return box;
 }
 
+function findLowestWorldPoint(
+  meshes: readonly THREE.Mesh[],
+  target: THREE.Vector3
+): boolean {
+  const point = new THREE.Vector3();
+  let minY = Infinity;
+
+  meshes.forEach((mesh) => {
+    const position = mesh.geometry?.attributes?.position;
+    if (!mesh.visible || !position) return;
+
+    const skinned = mesh as THREE.SkinnedMesh;
+    if (skinned.isSkinnedMesh) skinned.skeleton?.update();
+
+    for (let i = 0; i < position.count; i += 1) {
+      point.fromBufferAttribute(position, i);
+      if (skinned.isSkinnedMesh) skinned.applyBoneTransform(i, point);
+      point.applyMatrix4(mesh.matrixWorld);
+      if (point.y < minY) {
+        minY = point.y;
+        target.copy(point);
+      }
+    }
+  });
+
+  return Number.isFinite(minY);
+}
+
 /**
- * Loads /models/skin.glb, fixes frustum culling and materials, plays the first
+ * Loads a configured outfit GLB, fixes frustum culling and materials, plays the first
  * idle animation clip safely if present, logs full diagnostics, guards Box3
  * auto-scaling against zero/extreme sizes, and grounds the character on y = 0.
  */
@@ -462,6 +517,7 @@ const SkinModel: React.FC<SkinModelProps> = ({
   idlePose,
   targetHeight = TARGET_CHARACTER_HEIGHT,
   modelUrl = SKIN_MODEL_URL,
+  onGroundPosition,
   onModelReady,
   onInspectionComplete,
 }) => {
@@ -471,6 +527,9 @@ const SkinModel: React.FC<SkinModelProps> = ({
   const idleRef = useRef<THREE.Group>(null);
   const hasInspectedRef = useRef(false);
   const proceduralBonePosesRef = useRef<ProceduralBonePose[]>([]);
+  const groundingMeshesRef = useRef<THREE.Mesh[]>([]);
+  const groundingElapsedRef = useRef(0);
+  const lowestPointRef = useRef(new THREE.Vector3());
 
   const [placement, setPlacement] = useState<ComputedPlacement>({
     scale: 1,
@@ -483,6 +542,7 @@ const SkinModel: React.FC<SkinModelProps> = ({
   //    and play the first idle animation clip safely before measuring posed bounds.
   useEffect(() => {
     const scene = gltf.scene;
+    groundingElapsedRef.current = 0;
     const isChrisRedfield = /chris_redfield_advanced_rig\.glb$/i.test(modelUrl);
     const animationNames = gltf.animations.map((a) => a.name);
     const hasAnimations = animationNames.length > 0;
@@ -515,7 +575,13 @@ const SkinModel: React.FC<SkinModelProps> = ({
     let cameraNodes = 0;
     let lightNodes = 0;
 
-    const perMeshBoxes: Array<{ name: string; box: THREE.Box3; size: THREE.Vector3; isSkinned: boolean }> = [];
+    const perMeshBoxes: Array<{
+      name: string;
+      box: THREE.Box3;
+      size: THREE.Vector3;
+      isSkinned: boolean;
+      mesh: THREE.Mesh;
+    }> = [];
 
     scene.traverse((obj) => {
       if (obj instanceof THREE.Camera) cameraNodes += 1;
@@ -640,7 +706,13 @@ const SkinModel: React.FC<SkinModelProps> = ({
           if (!meshBox.isEmpty()) {
             const meshSize = new THREE.Vector3();
             meshBox.getSize(meshSize);
-            perMeshBoxes.push({ name: label, box: meshBox, size: meshSize, isSkinned });
+            perMeshBoxes.push({
+              name: label,
+              box: meshBox,
+              size: meshSize,
+              isSkinned,
+              mesh,
+            });
           }
         }
       }
@@ -695,6 +767,7 @@ const SkinModel: React.FC<SkinModelProps> = ({
       (m) => !/pistol|gun|cannon|weapon/i.test(m.name)
     );
     const usableMeshes = bodyCandidates.length > 0 ? bodyCandidates : perMeshBoxes;
+    groundingMeshesRef.current = usableMeshes.map(({ mesh }) => mesh);
 
     const bodyUnionBox = new THREE.Box3();
     usableMeshes.forEach((entry) => bodyUnionBox.union(entry.box));
@@ -762,9 +835,11 @@ const SkinModel: React.FC<SkinModelProps> = ({
     const center = new THREE.Vector3();
     activeBox.getCenter(center);
 
-    const groundOffset = activeBox.isEmpty() || !Number.isFinite(activeBox.min.y)
-      ? floorY + groundOffsetY
-      : floorY + groundOffsetY - activeBox.min.y * computedScale;
+    const scaledMinY =
+      activeBox.isEmpty() || !Number.isFinite(activeBox.min.y)
+        ? 0
+        : activeBox.min.y * computedScale;
+    const groundOffset = groundOffsetY - scaledMinY;
 
     const offsetX = activeBox.isEmpty() || !Number.isFinite(center.x)
       ? 0
@@ -776,6 +851,14 @@ const SkinModel: React.FC<SkinModelProps> = ({
 
     // Rigged Sketchfab/Fortnite exports typically face +Z already; older Tripo static mesh faced +X
     const rotationY = hasSkinned ? 0 : -Math.PI / 2;
+    if (findLowestWorldPoint(groundingMeshesRef.current, lowestPointRef.current)) {
+      const modelLowestPoint = scene.worldToLocal(lowestPointRef.current.clone());
+      const x = modelLowestPoint.x * computedScale + offsetX;
+      const z = modelLowestPoint.z * computedScale + offsetZ;
+      const cos = Math.cos(rotationY);
+      const sin = Math.sin(rotationY);
+      onGroundPosition?.([x * cos + z * sin, -x * sin + z * cos]);
+    }
 
     if (!hasInspectedRef.current) {
       hasInspectedRef.current = true;
@@ -900,6 +983,7 @@ const SkinModel: React.FC<SkinModelProps> = ({
         bone.rotation.copy(restRotation);
       });
       proceduralBonePosesRef.current = [];
+      groundingMeshesRef.current = [];
       if (activeClipName && actions[activeClipName]) {
         actions[activeClipName]?.fadeOut(0.15);
       }
@@ -915,17 +999,37 @@ const SkinModel: React.FC<SkinModelProps> = ({
     mixer,
     modelUrl,
     names,
+    onGroundPosition,
     onModelReady,
     onInspectionComplete,
     targetHeight,
   ]);
 
   // Subtle grounded idle micro-motion when unrigged / no idle clip is playing
-  useFrame((state) => {
+  useFrame((state, delta) => {
     if (!idleRef.current) return;
     if (placement.isAnimated) {
       idleRef.current.scale.set(1, 1, 1);
       idleRef.current.rotation.set(0, placement.rotationY, 0);
+      groundingElapsedRef.current += delta;
+      if (groundingElapsedRef.current >= 0.15) {
+        groundingElapsedRef.current = 0;
+        idleRef.current.updateMatrixWorld(true);
+        if (
+          findLowestWorldPoint(groundingMeshesRef.current, lowestPointRef.current) &&
+          idleRef.current.parent
+        ) {
+          const pointInParent = idleRef.current.parent.worldToLocal(
+            lowestPointRef.current.clone()
+          );
+          const targetFloorY = floorY + debugOffsetY + groundOffsetY;
+          const correction = targetFloorY - pointInParent.y;
+          if (Math.abs(correction) > 0.001) {
+            idleRef.current.position.y += correction;
+            idleRef.current.updateMatrixWorld(true);
+          }
+        }
+      }
       return;
     }
 
@@ -976,7 +1080,11 @@ const SkinModel: React.FC<SkinModelProps> = ({
   });
 
   return (
-    <group ref={idleRef} name="SkinModelRoot" position={[0, debugOffsetY, 0]}>
+    <group
+      ref={idleRef}
+      name="SkinModelRoot"
+      position={[0, floorY + debugOffsetY, 0]}
+    >
       <primitive
         object={gltf.scene}
         scale={placement.scale}
@@ -992,6 +1100,8 @@ interface DeferredSkinModelProps {
   floorY: number;
   groundOffsetY: number;
   fallback: React.ReactNode;
+  onModelError: (modelUrl: string, error: Error) => void;
+  onGroundPosition: (position: [number, number]) => void;
   onModelReady: () => void;
   onInspectionComplete: (visibleMeshCount: number, detail?: string) => void;
 }
@@ -1002,6 +1112,8 @@ const DeferredSkinModel: React.FC<DeferredSkinModelProps> = ({
   floorY,
   groundOffsetY,
   fallback,
+  onModelError,
+  onGroundPosition,
   onModelReady,
   onInspectionComplete,
 }) => {
@@ -1012,7 +1124,10 @@ const DeferredSkinModel: React.FC<DeferredSkinModelProps> = ({
       resetKey={displayedSkin.modelUrl}
       modelUrl={displayedSkin.modelUrl}
       fallback={fallback}
-      onError={onModelReady}
+      onError={(error) => {
+        onModelError(displayedSkin.modelUrl, error);
+        onModelReady();
+      }}
     >
       <Suspense fallback={null}>
         <SkinModel
@@ -1022,6 +1137,7 @@ const DeferredSkinModel: React.FC<DeferredSkinModelProps> = ({
           groundOffsetY={groundOffsetY + displayedSkin.groundOffsetY}
           idlePose={displayedSkin.idlePose}
           targetHeight={displayedSkin.targetHeight}
+          onGroundPosition={onGroundPosition}
           onModelReady={onModelReady}
           onInspectionComplete={onInspectionComplete}
         />
@@ -1050,6 +1166,7 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
   outfit,
   overlayOpen = false,
   lockerOpen = false,
+  lockerPickerOpen = false,
   bgUrl = DEFAULT_LOBBY_BG_URL,
   bgFallbackUrl = DEFAULT_LOBBY_BG_URL,
   padConfig = DEFAULT_PAD_STAGE_CONFIG,
@@ -1068,11 +1185,31 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
   const [bgFailed, setBgFailed] = useState(false);
   const [debugEmptyMessage, setDebugEmptyMessage] = useState<string | null>(null);
   const [modelPreloadIndex, setModelPreloadIndex] = useState<number | null>(null);
+  const [contactShadowXZ, setContactShadowXZ] = useState<[number, number]>([0, 0]);
+  const [modelLoadFailure, setModelLoadFailure] =
+    useState<ModelLoadFailure | null>(null);
   const modelPreloadTimerRef = useRef<number | null>(null);
   const hasStartedModelPreloadRef = useRef(false);
 
-  const selectedSkin = outfit ?? getLockerSkin(DEFAULT_OUTFIT_ID);
+  const selectedSkin = outfit === undefined ? getLockerSkin(DEFAULT_OUTFIT_ID) : outfit;
   const stageDeltaY = padConfig.floorY - PAD_SURFACE_Y + padConfig.groundOffsetY;
+  const stageFloorY = padConfig.floorY + padConfig.groundOffsetY;
+  const characterFloorY = stageFloorY + (selectedSkin?.groundOffsetY ?? 0);
+  const handleGroundPosition = useCallback((position: [number, number]) => {
+    setContactShadowXZ(position);
+  }, []);
+  const handleModelError = useCallback((modelUrl: string, error: Error) => {
+    setModelLoadFailure({
+      modelUrl,
+      ...describeModelLoadFailure(error),
+    });
+  }, []);
+  useEffect(() => {
+    setContactShadowXZ([0, 0]);
+  }, [selectedSkin?.id]);
+  useEffect(() => {
+    setModelLoadFailure(null);
+  }, [selectedSkin?.modelUrl]);
   const placeholderCharacter = (
     <group position={[0, stageDeltaY, 0]}>
       <PlaceholderMannequin />
@@ -1153,7 +1290,7 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
         <div className="pointer-events-none absolute inset-0 bg-[#0b57d0]" />
       ) : (
         <img
-          src={encodeURI(useBgFallback ? bgFallbackUrl : bgUrl)}
+          src={useBgFallback ? bgFallbackUrl : bgUrl}
           alt="Fortnite Lobby Background"
           onError={() => {
             if (!useBgFallback && bgFallbackUrl !== bgUrl) {
@@ -1182,7 +1319,7 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
           overlayOpen ? 'blur-[2px] brightness-[0.72]' : ''
         }`}
       >
-        <LobbyCameraRig lockerOpen={lockerOpen} />
+        <LobbyCameraRig lockerOpen={lockerOpen} lockerPickerOpen={lockerPickerOpen} />
 
         {/* 3-point + bounce lighting rig matched to non-Winterfest sky */}
         {/* Cool hemisphere fill */}
@@ -1249,7 +1386,7 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
 
           {/* Soft contact shadow directly under boots on Pad 0 */}
           <ContactShadows
-            position={[0, padConfig.floorY + 0.011, 0]}
+            position={[contactShadowXZ[0], characterFloorY, contactShadowXZ[1]]}
             opacity={0.78}
             scale={1.45 * padConfig.padScale}
             blur={1.55}
@@ -1258,15 +1395,19 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
           />
 
           {/* Character model standing squarely on Pad 0 */}
-          <DeferredSkinModel
-            skin={selectedSkin}
-            debugPose={isDebugMode}
-            floorY={padConfig.floorY}
-            groundOffsetY={padConfig.groundOffsetY}
-            fallback={placeholderCharacter}
-            onModelReady={startModelPreloading}
-            onInspectionComplete={handleInspectionComplete}
-          />
+          {selectedSkin && (
+            <DeferredSkinModel
+              skin={selectedSkin}
+              debugPose={isDebugMode}
+              floorY={stageFloorY}
+              groundOffsetY={0}
+              fallback={placeholderCharacter}
+              onModelError={handleModelError}
+              onGroundPosition={handleGroundPosition}
+              onModelReady={startModelPreloading}
+              onInspectionComplete={handleInspectionComplete}
+            />
+          )}
         </group>
         {preloadSkin && (
           <ModelErrorBoundary
@@ -1284,6 +1425,29 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
           </ModelErrorBoundary>
         )}
       </Canvas>
+
+      {modelLoadFailure && (
+        <div
+          role="alert"
+          className="pointer-events-none fixed bottom-24 left-1/2 z-50 w-[min(92vw,34rem)] -translate-x-1/2 rounded-lg border border-red-300/50 bg-slate-950/90 px-4 py-3 text-white shadow-2xl backdrop-blur-md"
+        >
+          <div className="ui-label text-xs font-black tracking-widest text-red-300">
+            SKIN MODEL FAILED TO LOAD
+          </div>
+          <p className="mt-1 text-sm font-bold">
+            {modelLoadFailure.category}
+          </p>
+          <code className="mt-1 block break-all text-[11px] text-white/80">
+            {modelLoadFailure.modelUrl}
+          </code>
+          <p className="mt-1 break-words text-xs text-white/70">
+            {modelLoadFailure.details}
+          </p>
+          <p className="mt-2 text-[11px] text-amber-200/90">
+            The mannequin is an error fallback, not the selected skin.
+          </p>
+        </div>
+      )}
 
       {/* Concise on-screen notice surfaced ONLY when ?debug=1 and no visible meshes exist */}
       {isDebugMode && debugEmptyMessage && (

@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { ModeThumb } from './AssetFallbacks';
+import { publicAssetUrl } from '../utils/publicAssetUrl';
 
 export interface ModeOption {
   id: string;
@@ -34,8 +35,8 @@ export const MODE_OPTIONS: ModeOption[] = [
     label: 'Zero Build - Battle Royale',
     subtitle: 'Infinite Season 1 • No Building',
     rankedSupported: true,
-    image: '/images/zero build battle royale.webp',
-    bgImage: '/images/zero build battle royale bg.png',
+    image: publicAssetUrl('images/zero build battle royale.webp'),
+    bgImage: publicAssetUrl('images/zero build battle royale bg.png'),
     infiniteLvl: 12,
     bestRun: '14 ELIMS',
   },
@@ -45,8 +46,8 @@ export const MODE_OPTIONS: ModeOption[] = [
     label: 'Battle Royale',
     subtitle: 'Classic Build • Official Playlist',
     rankedSupported: true,
-    image: '/images/battle royale.webp',
-    bgImage: '/images/battle royale bg.png',
+    image: publicAssetUrl('images/battle royale.webp'),
+    bgImage: publicAssetUrl('images/battle royale bg.png'),
     infiniteLvl: 9,
     bestRun: '11 ELIMS',
   },
@@ -65,8 +66,8 @@ export const MODE_OPTIONS: ModeOption[] = [
     label: 'Reload',
     subtitle: 'Respawn Enabled • High Action',
     rankedSupported: true,
-    image: '/images/reload.webp',
-    bgImage: '/images/reload bg.png',
+    image: publicAssetUrl('images/reload.webp'),
+    bgImage: publicAssetUrl('images/reload bg.png'),
     infiniteLvl: 7,
     bestRun: '17 ELIMS',
   },
@@ -142,7 +143,7 @@ export const ModePickerModal: React.FC<ModePickerModalProps> = ({
                 <div className="relative aspect-video w-full overflow-hidden">
                   {mode.image ? (
                     <img
-                      src={encodeURI(mode.image)}
+                      src={mode.image}
                       alt={mode.label}
                       className="w-full h-full object-cover object-center transition-transform duration-200 group-hover:scale-105"
                       draggable={false}
@@ -338,7 +339,7 @@ export const BottomDiscoverDrawer: React.FC<ModePickerModalProps> = ({
               >
                 {mode.image ? (
                   <img
-                    src={encodeURI(mode.image)}
+                    src={mode.image}
                     alt={mode.label}
                     className="w-full h-full object-cover object-center transition-transform duration-200 group-hover:scale-105"
                     draggable={false}

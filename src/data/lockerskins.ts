@@ -1,3 +1,5 @@
+import { publicAssetUrl } from '../utils/publicAssetUrl';
+
 export type OutfitId =
   | 'renegade-raider'
   | 'psycho-bandit'
@@ -20,6 +22,7 @@ export interface LockerSkin {
   modelUrl: string;
   iconUrl: string | null;
   targetHeight: number;
+  /** Optional per-skin correction added after scaled Box3 floor alignment. */
   groundOffsetY: number;
   idlePose?: 'procedural';
 }
@@ -29,8 +32,8 @@ export const LOCKER_SKINS: readonly LockerSkin[] = [
     id: 'renegade-raider',
     name: 'Renegade Raider',
     rarity: 'rare',
-    modelUrl: '/models/renegade%20raider.glb',
-    iconUrl: '/images/renegade%20raider.jpg',
+    modelUrl: publicAssetUrl('models/renegade raider.glb'),
+    iconUrl: publicAssetUrl('images/renegade raider.jpg'),
     targetHeight: 1.9,
     groundOffsetY: 0,
   },
@@ -38,8 +41,8 @@ export const LOCKER_SKINS: readonly LockerSkin[] = [
     id: 'psycho-bandit',
     name: 'Psycho Bandit',
     rarity: 'epic',
-    modelUrl: '/models/psyco%20bandit.glb',
-    iconUrl: '/images/psyco%20bandit%20icon.jpg',
+    modelUrl: publicAssetUrl('models/psyco bandit.glb'),
+    iconUrl: publicAssetUrl('images/psyco bandit icon.jpg'),
     targetHeight: 1.9,
     groundOffsetY: 0,
   },
@@ -47,8 +50,8 @@ export const LOCKER_SKINS: readonly LockerSkin[] = [
     id: 'deadpool',
     name: 'Deadpool',
     rarity: 'epic',
-    modelUrl: '/models/deadpool_fortnite_skin.glb',
-    iconUrl: '/images/deadpool.jpg',
+    modelUrl: publicAssetUrl('models/deadpool_fortnite_skin.glb'),
+    iconUrl: publicAssetUrl('images/deadpool.jpg'),
     targetHeight: 1.9,
     groundOffsetY: 0,
   },
@@ -56,8 +59,8 @@ export const LOCKER_SKINS: readonly LockerSkin[] = [
     id: 'leon-s-kennedy',
     name: 'Leon S. Kennedy',
     rarity: 'gaming-legends',
-    modelUrl: '/models/leon_s._kennedy_-_fortnite_skin.glb',
-    iconUrl: '/images/leon.jpg',
+    modelUrl: publicAssetUrl('models/leon_s._kennedy_-_fortnite_skin.glb'),
+    iconUrl: publicAssetUrl('images/leon.jpg'),
     targetHeight: 1.9,
     groundOffsetY: 0,
   },
@@ -65,8 +68,8 @@ export const LOCKER_SKINS: readonly LockerSkin[] = [
     id: 'midas',
     name: 'Midas',
     rarity: 'legendary',
-    modelUrl: '/models/midas_fortnite_skin.glb',
-    iconUrl: '/images/midas.jpg',
+    modelUrl: publicAssetUrl('models/midas_fortnite_skin.glb'),
+    iconUrl: publicAssetUrl('images/midas.jpg'),
     targetHeight: 1.9,
     groundOffsetY: 0,
   },
@@ -74,8 +77,8 @@ export const LOCKER_SKINS: readonly LockerSkin[] = [
     id: 'jonesy-the-secondst',
     name: 'Jonesy The Secondst',
     rarity: 'common',
-    modelUrl: '/models/jonesy_the_secondst_-_fortnite_skin.glb',
-    iconUrl: '/images/jonesy.jpg',
+    modelUrl: publicAssetUrl('models/jonesy_the_secondst_-_fortnite_skin.glb'),
+    iconUrl: publicAssetUrl('images/jonesy.jpg'),
     targetHeight: 1.9,
     groundOffsetY: 0,
   },

@@ -1,16 +1,16 @@
 import React, { useState } from 'react';
 import { Shield } from 'lucide-react';
+import { publicAssetUrl } from '../utils/publicAssetUrl';
 
 interface VBucksBadgeProps {
   className?: string;
 }
 
-const VBUCKS_SOURCES = ['/images/vbucks.png', '/images/vbucks.webp'];
+const VBUCKS_SOURCES = [publicAssetUrl('images/vbucks.webp')];
 
 /**
- * Renders the V-Bucks coin icon starting with /images/vbucks.png,
- * gracefully falling back via onError to /images/vbucks.webp and finally
- * to an inline SVG emblem so a missing asset never breaks the UI or build.
+ * Renders the available V-Bucks webp asset and falls back to an inline SVG
+ * emblem if it fails to load.
  */
 export const VBucksBadge: React.FC<VBucksBadgeProps> = ({ className = 'w-6 h-6' }) => {
   const [sourceIndex, setSourceIndex] = useState(0);
@@ -55,12 +55,11 @@ interface ModeThumbProps {
   className?: string;
 }
 
-const MODE_THUMB_SOURCES = ['/images/mode_thumb.webp', '/images/mode_thumb.png'];
+const MODE_THUMB_SOURCES = [publicAssetUrl('images/mode_thumb.png')];
 
 /**
- * Renders the game mode thumbnail starting with /images/mode_thumb.webp,
- * gracefully falling back via onError to /images/mode_thumb.png and finally
- * to a styled vector Battle Royale card if both assets are unavailable.
+ * Renders the available game mode thumbnail and falls back to a styled vector
+ * Battle Royale card if the asset fails to load.
  */
 export const ModeThumb: React.FC<ModeThumbProps> = ({
   title = 'Battle Royale',

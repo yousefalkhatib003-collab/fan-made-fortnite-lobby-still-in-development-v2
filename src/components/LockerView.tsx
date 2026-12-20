@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Backpack,
@@ -16,8 +16,8 @@ import {
   Trash2,
   User,
   Wind,
-  X,
 } from 'lucide-react';
+import { LockerOutfitPicker, type PickerCategory } from './LockerOutfitPicker';
 import {
   DEFAULT_OUTFIT_ID,
   LOCKER_SKINS,
@@ -178,33 +178,50 @@ const OutfitIcon: React.FC<{ outfit: LockerSkin; className?: string }> = ({
 
 export interface LockerViewProps {
   onNotify?: (message: string) => void;
-  onOutfitChange?: (outfitId: OutfitId) => void;
-  outfitId?: OutfitId;
+  onOutfitChange?: (outfitId: OutfitId | null) => void;
+  onPickerStateChange?: (isOpen: boolean) => void;
+  outfitId?: OutfitId | null;
 }
 
 export const LockerView: React.FC<LockerViewProps> = ({
   onNotify,
   onOutfitChange,
+  onPickerStateChange,
   outfitId = DEFAULT_OUTFIT_ID,
 }) => {
   const [category, setCategory] = useState<LockerCategory>('CHARACTER');
-  const [outfitPickerOpen, setOutfitPickerOpen] = useState(false);
+  const [activePickerCategory, setActivePickerCategory] = useState<PickerCategory | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [savedCharacterIds, setSavedCharacterIds] = useState<OutfitId[]>(readSavedCharacters);
-  const outfit = LOCKER_SKINS.find((skin) => skin.id === outfitId) ?? LOCKER_SKINS[0];
+  const outfit = outfitId ? LOCKER_SKINS.find((skin) => skin.id === outfitId) ?? null : null;
   const savedCharacters = savedCharacterIds
     .map((id) => LOCKER_SKINS.find((skin) => skin.id === id))
     .filter((skin): skin is LockerSkin => Boolean(skin));
   const previewCharacters = savedCharacters.length ? savedCharacters : LOCKER_SKINS;
   const categoryItems = CATEGORY_ITEMS[category];
 
+  useEffect(() => {
+    onPickerStateChange?.(activePickerCategory !== null);
+  }, [activePickerCategory, onPickerStateChange]);
+
+  useEffect(
+    () => () => {
+      onPickerStateChange?.(false);
+    },
+    [onPickerStateChange]
+  );
+
   const equipOutfit = (skin: LockerSkin) => {
     onOutfitChange?.(skin.id);
-    setOutfitPickerOpen(false);
     onNotify?.(`Equipped ${skin.name}`);
   };
 
   const saveCharacter = () => {
+    if (!outfit) {
+      onNotify?.('Choose an outfit before saving');
+      return;
+    }
+
     const nextSavedIds = [outfit.id, ...savedCharacterIds.filter((id) => id !== outfit.id)];
     try {
       window.localStorage.setItem(
@@ -220,8 +237,8 @@ export const LockerView: React.FC<LockerViewProps> = ({
   };
 
   const randomizeOutfit = () => {
-    const choices = LOCKER_SKINS.filter((skin) => skin.id !== outfit.id);
-    const next = choices[Math.floor(Math.random() * choices.length)] ?? outfit;
+    const choices = LOCKER_SKINS.filter((skin) => skin.id !== outfit?.id);
+    const next = choices[Math.floor(Math.random() * choices.length)] ?? LOCKER_SKINS[0];
     equipOutfit(next);
   };
 
@@ -238,6 +255,18 @@ export const LockerView: React.FC<LockerViewProps> = ({
       transition={{ duration: 0.2 }}
       className="pointer-events-none fixed inset-0 z-30 overflow-hidden"
     >
+      {activePickerCategory ? (
+        <LockerOutfitPicker
+          activeCategory={activePickerCategory}
+          outfit={outfit}
+          savedCharacterIds={savedCharacterIds}
+          onCategoryChange={setActivePickerCategory}
+          onOutfitChange={(skin) => onOutfitChange?.(skin?.id ?? null)}
+          onNotify={onNotify}
+          onBack={() => setActivePickerCategory(null)}
+        />
+      ) : (
+        <>
       <nav
         aria-label="Locker categories"
         className="pointer-events-auto absolute left-3 top-[20vh] w-[210px] rounded-2xl border border-white/10 bg-[#071936]/80 p-2 backdrop-blur-md sm:left-6"
@@ -253,7 +282,6 @@ export const LockerView: React.FC<LockerViewProps> = ({
               title={item.soon ? `${item.label} coming soon` : item.label}
               onClick={() => {
                 setCategory(item.id);
-                setOutfitPickerOpen(false);
                 if (item.soon) onNotify?.(`${item.label} coming soon`);
               }}
               className={`flex h-9 w-full items-center gap-2 rounded-lg px-3 text-white transition-colors ${
@@ -294,21 +322,21 @@ export const LockerView: React.FC<LockerViewProps> = ({
                     key={slot.key}
                     type="button"
                     title={slot.label}
-                    aria-label={isOutfitSlot ? `Outfit: ${outfit.name}` : `${slot.label}, soon`}
-                    onClick={() => {
-                      if (isOutfitSlot) {
-                        setOutfitPickerOpen((open) => !open);
-                      } else {
-                        onNotify?.(`${slot.label} quick swap coming soon`);
-                      }
-                    }}
-                    className={`group relative h-[92px] w-[92px] overflow-hidden rounded-xl border border-white/10 bg-[#2b6cb0]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_8px_18px_rgba(3,19,49,0.16)] backdrop-blur-sm transition ${
+                    aria-label={
                       isOutfitSlot
+                        ? outfit
+                          ? `Outfit: ${outfit.name}`
+                          : 'Outfit: None, choose outfit'
+                        : `${slot.label}, choose item`
+                    }
+                    onClick={() => setActivePickerCategory(slot.key)}
+                    className={`group relative h-[92px] w-[92px] overflow-hidden rounded-xl border border-white/10 bg-[#2b6cb0]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_8px_18px_rgba(3,19,49,0.16)] backdrop-blur-sm transition ${
+                      isOutfitSlot && outfit
                         ? 'border-white/90 ring-2 ring-white/80'
                         : 'hover:border-white/55'
                     }`}
                   >
-                    {isOutfitSlot ? (
+                    {isOutfitSlot && outfit ? (
                       <>
                         <OutfitIcon outfit={outfit} />
                         <span
@@ -321,10 +349,10 @@ export const LockerView: React.FC<LockerViewProps> = ({
                         <Icon className="h-10 w-10" strokeWidth={2.2} />
                       </div>
                     )}
-                    {[1, 2].includes(index) && (
+                    {outfit && [1, 2].includes(index) && (
                       <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-[#facc15] ring-2 ring-[#071936]" />
                     )}
-                    {!isOutfitSlot && (
+                    {(!isOutfitSlot || !outfit) && (
                       <span className="absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-full border border-white/30 bg-white/85 text-[#071936] shadow-sm">
                         <Plus className="h-3.5 w-3.5" />
                       </span>
@@ -372,47 +400,6 @@ export const LockerView: React.FC<LockerViewProps> = ({
               )}
             </div>
 
-            {outfitPickerOpen && (
-              <div
-                role="dialog"
-                aria-label="All outfits"
-                className="absolute left-0 top-[125px] z-30 w-[min(360px,calc(100vw-76px))] rounded-md border border-white/20 bg-[#0b3474]/95 p-3 shadow-[0_12px_36px_rgba(0,12,42,0.4)] backdrop-blur-sm sm:w-[360px]"
-              >
-                <div className="mb-2 flex items-center justify-between">
-                  <h2 className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-white">
-                    Choose Outfit
-                  </h2>
-                  <button
-                    type="button"
-                    aria-label="Close outfit picker"
-                    onClick={() => setOutfitPickerOpen(false)}
-                    className="rounded-sm p-1 text-white/70 hover:bg-white/10 hover:text-white"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {LOCKER_SKINS.map((skin) => (
-                    <button
-                      key={skin.id}
-                      type="button"
-                      aria-label={`Equip ${skin.name}`}
-                      onClick={() => equipOutfit(skin)}
-                      className={`group relative aspect-square overflow-hidden rounded-sm border ${
-                        skin.id === outfit.id
-                          ? 'border-white ring-2 ring-white/80'
-                          : 'border-white/20 hover:border-white/75'
-                      }`}
-                    >
-                      <OutfitIcon outfit={skin} className="transition-transform group-hover:scale-105" />
-                      <span className="absolute inset-x-0 bottom-0 truncate bg-black/65 px-1 py-1 text-left text-[9px] font-bold uppercase text-white">
-                        {skin.name}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
           </section>
         ) : categoryItems ? (
           <section aria-label={`${category.toLowerCase()} locker`} className="max-w-[390px]">
@@ -481,7 +468,7 @@ export const LockerView: React.FC<LockerViewProps> = ({
                 }
                 onClick={() => equipOutfit(previewSkin)}
                 className={`pointer-events-auto relative h-[88px] w-[92px] shrink-0 overflow-hidden rounded-xl border bg-[#2b6cb0]/45 shadow-[0_8px_24px_rgba(0,0,0,0.22)] transition-all duration-200 hover:-translate-y-2 hover:shadow-lg ${
-                  previewSkin.id === outfit.id
+                  previewSkin.id === outfit?.id
                     ? 'border-white/75'
                     : 'border-white/20 hover:border-white/70'
                 }`}
@@ -498,7 +485,7 @@ export const LockerView: React.FC<LockerViewProps> = ({
         </section>
       )}
 
-      {category === 'CHARACTER' && (
+      {category === 'CHARACTER' && outfit && (
         <aside
           aria-label="Equipped outfit details"
           className="pointer-events-none fixed bottom-14 right-10 z-30 max-w-[360px] text-right text-white sm:max-w-[400px]"
@@ -532,6 +519,8 @@ export const LockerView: React.FC<LockerViewProps> = ({
             ))}
           </div>
         </aside>
+      )}
+        </>
       )}
     </motion.div>
   );
