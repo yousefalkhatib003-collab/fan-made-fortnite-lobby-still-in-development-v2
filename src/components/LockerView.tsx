@@ -106,7 +106,7 @@ const CATEGORIES: Array<{
 const SLOT_META: Array<{
   key: SlotKey;
   label: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: string | number }>;
 }> = [
   { key: 'outfit', label: 'Outfit', icon: Shirt },
   { key: 'backBling', label: 'Back Bling', icon: Backpack },
